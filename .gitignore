@@ -1,0 +1,15 @@
+local.properties
+.gradle/
+**/build/
+.idea/
+*.iml
+*.jks
+*.keystore
+.env
+.env.*
+secrets.properties
+*.session
+*.session-journal
+tdlib-data/
+*.apk
+*.aab
