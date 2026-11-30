@@ -15,3 +15,6 @@ Full and quick previews available in APK; no bulk deletion in UI. New/edited fil
 
 ## Phase 04 terminal UI
 Black/white native screens, home status and last successful preview start time, full/quick/resume controls, actual counters and bounded event log, stop and result. No percentages without a known total. Channels remain excluded. Mass deletion still not exposed; device QA and stable signing deferred to phase 05.
+
+## 1.0 release candidate
+Real cleanup is gated by two exact marker deletions on the current account: incoming and outgoing. For each, verify the other participant still sees the marker and confirm in PURE. Only private chats are eligible, groups are read-only, channels excluded. Every cleanup requires explicit confirmation. Strict filter can delete innocent messages locally; preview recommended. No mass deletion starts automatically.

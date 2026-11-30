@@ -77,14 +77,14 @@ class MainActivity : Activity() {
         val header = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         val logo = textView("PURE_",28,Color.WHITE,true)
         header.addView(logo, LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(textView("v0.4 / "+section,11,muted))
+        header.addView(textView("v1.0 / "+section,11,muted))
         shell.addView(header,params(bottom=12))
         shell.addView(View(this).apply { setBackgroundColor(Color.WHITE) },LinearLayout.LayoutParams(-1,dp(1)))
         root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0,dp(18),0,dp(18)) }
         shell.addView(ScrollView(this).apply { isFillViewport=false; addView(root) },LinearLayout.LayoutParams(-1,0,1f))
         footer=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         shell.addView(footer,params())
-        val foot=textView("LOCAL / TDLib  •  PREVIEW ONLY",10,muted)
+        val foot=textView("LOCAL / TDLib  •  PRIVATE",10,muted)
         foot.gravity=Gravity.CENTER_HORIZONTAL
         shell.addView(foot,params(top=10))
         setContentView(shell)
@@ -199,18 +199,19 @@ class MainActivity : Activity() {
     private fun home() {
         page("[ ONLINE ] Аккаунт подключён","HOME")
         status.accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
-        caption("Локальная проверка Telegram. Каналы исключены. Массовое удаление пока отключено.")
+        caption("Локальная проверка Telegram. Каналы исключены. Удаление только в личных чатах после теста безопасности.")
         section("01 / ПОСЛЕДНЯЯ ПРОВЕРКА")
         val last=label("Загрузка контрольной точки…",14)
         section("02 / ДЕЙСТВИЯ")
         val currentPage=generation
-        gateway?.previewState { saved ->
-            if(currentPage!=generation) return@previewState
-            if(saved==null) {
+        gateway?.homeState { info ->
+            if(currentPage!=generation) return@homeState
+            if(info==null) {
                 last.text="Контрольная точка недоступна"
                 button("Повторить загрузку",primary=true){home()}
-                return@previewState
+                return@homeState
             }
+            val saved=info.preview
             val checkpoint=saved.success
             last.text=if(checkpoint==null) "Успешных проверок ещё нет" else
                 DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(Date(checkpoint.time*1000))+
@@ -223,7 +224,18 @@ class MainActivity : Activity() {
             if(checkpoint!=null) button("02  Быстрая проверка",primary=saved.pending==null){preview(ScanMode.QUICK,false)}
             if(checkpoint==null) caption("Быстрая проверка станет доступна после успешной полной.")
             else caption("Быстрый режим ищет новые и изменённые сообщения; история может загружаться повторно.")
-            section("03 / ДИАГНОСТИКА")
+            section("03 / ОЧИСТКА")
+            caption("Тест входящего: "+if(info.proof.incoming) "OK" else "не пройден")
+            caption("Тест исходящего: "+if(info.proof.outgoing) "OK" else "не пройден")
+            if(info.proof.unlocked) {
+                val clean=info.clean
+                caption(if(clean.success==null) "Первая очистка ещё не завершена" else
+                    "Последняя очистка: "+DateFormat.getDateTimeInstance().format(Date(clean.success.time*1000)))
+                if(clean.pending!=null) button("Продолжить очистку"){confirmClean(clean.pending.mode,true)}
+                button("Полная очистка",primary=true){confirmClean(ScanMode.FULL,false)}
+                if(clean.success!=null) button("Быстрая очистка"){confirmClean(ScanMode.QUICK,false)}
+            } else caption("Для разблокировки отправьте и получите по одному тестовому маркеру PURE_PHASE01_TEST в личном чате с другом. После каждого удаления проверьте, что друг всё ещё видит маркер, и подтвердите это.")
+            section("04 / ДИАГНОСТИКА")
             button("Проверить права на тестовом сообщении"){b ->
                 b.isEnabled=false
                 gateway?.recentChats { chats ->
@@ -237,11 +249,16 @@ class MainActivity : Activity() {
             }
         }
     }
-    private fun preview(mode:ScanMode,resume:Boolean) {
+    private fun confirmClean(mode:ScanMode,resume:Boolean) {
+        AlertDialog.Builder(this).setTitle("Удаление только у себя")
+            .setMessage("Будут необратимо удалены целые сообщения в личных чатах. Строгий фильтр может ошибаться. Каналы исключены, группы не очищаются. Продолжить?")
+            .setNegativeButton("Отмена",null).setPositiveButton("Удалить у себя"){_,_->preview(mode,resume,Action.CLEAN)}.show()
+    }
+    private fun preview(mode:ScanMode,resume:Boolean,action:Action=Action.PREVIEW) {
         hideKeyboard()
         page("[ RUN ] "+TerminalPresentation.mode(mode),"SCAN")
         val currentPage=generation
-        caption(if(resume) "Возобновление • без удаления" else "Только проверка • без удаления")
+        caption((if(resume) "Возобновление" else "Новый проход")+" • "+if(action==Action.CLEAN) "Удаление только у себя" else "Без удаления")
         val busy=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate=true
             indeterminateTintList=ColorStateList.valueOf(Color.WHITE)
@@ -263,7 +280,7 @@ class MainActivity : Activity() {
             scanStop?.cancel();b.isEnabled=false;status.text="[ STOP ] Остановка"
             append("[ STOP ] Запрошена остановка")
         }
-        scanStop=gateway?.startPreview(mode,resume,{event->
+        scanStop=gateway?.startScan(mode,action,resume,{event->
             if(generation==currentPage) {
                 updateCounters(panel,event.counts)
                 if(event.title!=null) chat.text=event.title.replace(Regex("[\\p{Cc}\\p{Cf}]")," ").take(160)
@@ -271,22 +288,22 @@ class MainActivity : Activity() {
             }
         },{result->
             scanStop=null
-            if(generation==currentPage) resultScreen(mode,result)
+            if(generation==currentPage) resultScreen(mode,result,action)
         })
-        if(scanStop==null) resultScreen(mode,ScanResult(Outcome.FAILED,Counts(),"SESSION"))
+        if(scanStop==null) resultScreen(mode,ScanResult(Outcome.FAILED,Counts(),"SESSION"),action)
     }
-    private fun resultScreen(mode:ScanMode,result:ScanResult) {
+    private fun resultScreen(mode:ScanMode,result:ScanResult,action:Action) {
         page(TerminalPresentation.outcome(result.outcome),"RESULT")
-        caption(TerminalPresentation.mode(mode)+" • без удаления")
+        caption(TerminalPresentation.mode(mode)+" • "+if(action==Action.CLEAN) "Очистка" else "Без удаления")
         section("01 / ИТОГ")
         counters(result.counts,result.outcome==Outcome.FAILED)
         if(result.outcome==Outcome.FAILED) caption("Код ошибки: "+(result.code ?: "UNKNOWN"))
         caption(when(result.outcome) {
-            Outcome.DONE -> "Проверка завершена. Сообщения не удалялись."
+            Outcome.DONE -> if(action==Action.CLEAN) "Очистка завершена. Удаления подтверждены Telegram; пропущенные сообщения сохранены." else "Проверка завершена. Сообщения не удалялись."
             Outcome.STOPPED -> "Проверка остановлена. Можно продолжить с сохранённой контрольной точки."
             Outcome.FAILED -> "Проверка не завершена. Последняя успешная контрольная точка не изменена."
         })
-        if(result.outcome!=Outcome.DONE) caption("Счётчики относятся к текущей попытке.")
+        if(result.outcome!=Outcome.DONE) caption("Счётчики относятся к текущей попытке. Уже выполненные удаления необратимы; неподтверждённое удаление могло произойти.")
         button("На главный экран",primary=true,fixed=true){home()}
     }
     @Suppress("DEPRECATION")
@@ -298,7 +315,7 @@ class MainActivity : Activity() {
         if(activePage=="RESULT" || activePage=="CHECK") {home();return}
         super.onBackPressed()
     }
-    override fun onStop(){scanStop?.cancel();super.onStop()}
+    override fun onStop(){scanStop?.cancel();gateway?.stopForegroundWork();super.onStop()}
     private fun inspect(chat: TdApi.Chat) {
         val msg = chat.lastMessage ?: return
         page("[ CHECK ] Проверка прав","CHECK")
@@ -313,7 +330,20 @@ class MainActivity : Activity() {
                         .setMessage("Убедитесь, что второй аккаунт видит PURE_PHASE01_TEST. Удаление необратимо. Продолжить?")
                         .setNegativeButton("Отмена", null).setPositiveButton("Удалить у себя") { _, _ ->
                             b.isEnabled = false
-                            gateway?.deleteTestMarker(chat.id, msg.id) { if (g == generation) status.text = it }
+                            gateway?.deleteTestMarker(chat.id,msg.id) { description,success ->
+                                if(g==generation) {
+                                    status.text=description
+                                    if(success) button("Друг всё ещё видит маркер") { confirm ->
+                                        confirm.isEnabled=false
+                                        gateway?.confirmMarker { ok ->
+                                            if(g==generation) {
+                                                status.text=if(ok) "Тест безопасности сохранён" else "Не удалось сохранить тест"
+                                                if(ok) home()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }.show()
                 }
             }

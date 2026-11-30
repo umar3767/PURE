@@ -24,6 +24,9 @@ class TelegramGateway(
     @Volatile private var closed = false
     private val scanBusy = AtomicBoolean(false)
     @Volatile private var activeStop: StopToken? = null
+    private var markerProof: MarkerProof? = null
+    private data class MarkerProof(val account: Long, val outgoing: Boolean)
+    data class HomeState(val preview: Saved, val clean: Saved, val proof: SafetyProof)
     @Volatile var ready = false
         private set
     fun start() {
@@ -36,6 +39,7 @@ class TelegramGateway(
     private fun handle(state: TdApi.AuthorizationState) {
         if (closed) return
         ready = state is TdApi.AuthorizationStateReady
+        if (!ready) { markerProof=null; activeStop?.cancel() }
         if (state is TdApi.AuthorizationStateWaitTdlibParameters) {
             try {
                 val dir = File(app.noBackupFilesDir, "tdlib").apply { mkdirs() }
@@ -53,7 +57,7 @@ class TelegramGateway(
                     systemLanguageCode = "ru"
                     deviceModel = Build.MODEL
                     systemVersion = Build.VERSION.RELEASE
-                    applicationVersion = "0.1"
+                    applicationVersion = "1.0"
                 }
                 send(p) { if (it is TdApi.Error) onError("Параметры TDLib: код ${it.code}") }
             } catch (_: Exception) { onError("Ошибка локального хранилища") }
@@ -110,23 +114,59 @@ class TelegramGateway(
             }
         }
     }
-    // Single-message integration test only; never deletes ordinary messages.
-    fun deleteTestMarker(chatId: Long, messageId: Long, result: (String) -> Unit) {
-        if (!ready) { result("Нет авторизации"); return }
-        send(TdApi.GetChat(chatId)) { chat ->
-            if (chat !is TdApi.Chat || kind(chat) != ChatKind.PRIVATE) { result("Только личный тестовый чат"); return@send }
-            send(TdApi.GetMessage(chatId, messageId)) { msg ->
-                val content = (msg as? TdApi.Message)?.content as? TdApi.MessageText
-                if (content?.text?.text != "PURE_PHASE01_TEST") { result("Нет точного тестового маркера"); return@send }
-                audit(chatId, messageId) { _, allowed ->
-                    if (!allowed || !ready) { result("Удаление запрещено"); return@audit }
-                    send(TdApi.DeleteMessages(chatId, longArrayOf(messageId), false)) { response ->
-                        result(if (response is TdApi.Ok) "TDLib подтвердил локальное удаление. Проверь второй аккаунт." else "Удаление не подтверждено")
-                    }
-                }
-            }
-        }
+    // Exact marker, private peer, current account, direction, and fresh local rights.
+    fun deleteTestMarker(chatId: Long, messageId: Long, result: (String, Boolean) -> Unit) {
+        markerProof=null
+        if (!ready || !scanBusy.compareAndSet(false,true)) { result("Сессия недоступна",false); return }
+        val stop=StopToken()
+        activeStop=stop
+        Thread {
+            val proof=try {
+                val me=scanRequest(TdApi.GetMe(),false,stop) as? TdApi.User ?: throw ScanFailure("ACCOUNT")
+                val chat=scanRequest(TdApi.GetChat(chatId),false,stop) as? TdApi.Chat ?: throw ScanFailure("CHAT")
+                val peer=chat.type as? TdApi.ChatTypePrivate ?: throw ScanFailure("CHAT")
+                if(peer.userId==me.id || chat.id!=chatId) throw ScanFailure("TEST_PEER")
+                val msg=scanRequest(TdApi.GetMessage(chatId,messageId),false,stop) as? TdApi.Message ?: throw ScanFailure("MESSAGE")
+                if(msg.chatId!=chatId || msg.id!=messageId ||
+                    (msg.content as? TdApi.MessageText)?.text?.text!="PURE_PHASE01_TEST") throw ScanFailure("MARKER")
+                val props=scanRequest(TdApi.GetMessageProperties(chatId,messageId),false,stop) as? TdApi.MessageProperties ?: throw ScanFailure("RIGHTS")
+                if(!DeletePolicy.permits(ChatKind.PRIVATE,props.canBeDeletedOnlyForSelf,chat.canBeDeletedOnlyForSelf)) throw ScanFailure("RIGHTS")
+                stop.check()
+                if(scanRequest(TdApi.DeleteMessages(chatId,longArrayOf(messageId),false),true,stop) !is TdApi.Ok) throw ScanFailure("DELETE_UNCONFIRMED")
+                MarkerProof(me.id,msg.isOutgoing)
+            } catch (_: Exception) { null }
+            activeStop=null
+            scanBusy.set(false)
+            main.post { if(!closed && ready) {
+                markerProof=proof
+                result(if(proof==null) "Удаление не подтверждено" else "Маркер удалён у вас. Проверьте второй аккаунт.",proof!=null)
+            } }
+        }.start()
     }
+    fun confirmMarker(done:(Boolean)->Unit) {
+        val proof=markerProof
+        markerProof=null
+        if(proof==null || !ready || !scanBusy.compareAndSet(false,true)) { done(false);return }
+        val stop=StopToken()
+        activeStop=stop
+        Thread {
+            val ok=try {
+                val me=scanRequest(TdApi.GetMe(),false,stop) as? TdApi.User
+                if(me?.id!=proof.account) false else {
+                    val secure=SecureStore(app)
+                    val prior=loadProof(secure,proof.account)
+                    val next=prior.confirm(proof.outgoing)
+                    secure.put("safety_v1_"+proof.account,byteArrayOf(next.mask.toByte()))
+                    true
+                }
+            } catch (_: Exception) { false }
+            activeStop=null
+            scanBusy.set(false)
+            main.post { if(!closed) done(ok) }
+        }.start()
+    }
+    private fun loadProof(secure:SecureStore,account:Long):SafetyProof =
+        SafetyProof.fromMask(secure.get("safety_v1_"+account)?.singleOrNull()?.toInt() ?: 0)
     /** Worker-only requests. Never retries an uncertain deletion. */
     private fun scanRequest(query: TdApi.Function<*>, mutation: Boolean, stop: StopToken): TdApi.Object {
         var attempt = 0
@@ -157,41 +197,57 @@ class TelegramGateway(
             repeat((wait*5).toInt()) { stop.check(); Thread.sleep(200) }
         }
     }
-    fun previewState(done: (Saved?) -> Unit) {
+    fun homeState(done: (HomeState?) -> Unit) {
         if (!ready || closed || !scanBusy.compareAndSet(false,true)) { done(null); return }
         val stop = StopToken()
         activeStop = stop
         Thread {
             val saved = try {
                 val port = TdScanPort({ q,m -> scanRequest(q,m,stop) },stop)
-                EncryptedScanStore(SecureStore(app)).load(port.accountId(),Action.PREVIEW)
+                val account=port.accountId()
+                val secure=SecureStore(app)
+                val store=EncryptedScanStore(secure)
+                HomeState(store.load(account,Action.PREVIEW),store.load(account,Action.CLEAN),loadProof(secure,account))
             } catch (_: Exception) { null }
             activeStop = null
             scanBusy.set(false)
             main.post { if (!closed) done(saved) }
         }.start()
     }
-    fun startPreview(mode: ScanMode, resume: Boolean, event: (ScanEvent)->Unit, done: (ScanResult)->Unit): StopToken? {
+    fun startScan(mode: ScanMode, action:Action, resume: Boolean, event: (ScanEvent)->Unit, done: (ScanResult)->Unit): StopToken? {
         if (!ready || closed || !scanBusy.compareAndSet(false,true)) return null
         val stop = StopToken()
         activeStop = stop
         Thread {
             val result = try {
+                val secure=SecureStore(app)
                 val port = TdScanPort({ q,m ->
-                    // Phase 03 public entry point is intentionally read-only.
-                    if (m) throw ScanFailure("PREVIEW_MUTATION")
-                    scanRequest(q,false,stop)
+                    if(m && action!=Action.CLEAN) throw ScanFailure("PREVIEW_MUTATION")
+                    // Defense in depth: all scan mutations must be single local-only deletions.
+                    if(m && (q !is TdApi.DeleteMessages || q.revoke || q.messageIds.size!=1))
+                        throw ScanFailure("UNSAFE_MUTATION")
+                    scanRequest(q,m,stop)
                 },stop)
-                ScanEngine(port,EncryptedScanStore(SecureStore(app))).run(mode,Action.PREVIEW,resume,stop) { e ->
+                val account=port.accountId()
+                if(action==Action.CLEAN && !loadProof(secure,account).unlocked) throw ScanFailure("SAFETY_TEST_REQUIRED")
+                val guarded=object:ScanPort by port {
+                    override fun accountId():Long {
+                        if(port.accountId()!=account) throw ScanFailure("ACCOUNT_CHANGED")
+                        return account
+                    }
+                }
+                ScanEngine(guarded,EncryptedScanStore(secure)).run(mode,action,resume,stop) { e ->
                     main.post { if (!closed) event(e) }
                 }
-            } catch (_: Exception) { ScanResult(Outcome.FAILED,Counts(),"INTERNAL") }
+            } catch (e:ScanFailure) { ScanResult(Outcome.FAILED,Counts(),e.code) }
+            catch (_: Exception) { ScanResult(Outcome.FAILED,Counts(),"INTERNAL") }
             activeStop = null
             scanBusy.set(false)
             main.post { if (!closed) done(result) }
         }.start()
         return stop
     }
+    fun stopForegroundWork() { activeStop?.cancel() }
     fun close() {
         activeStop?.cancel()
 

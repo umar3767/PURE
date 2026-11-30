@@ -52,3 +52,11 @@ Owner requests no channel scanning. Main/archive channels excluded at enumeratio
 
 - Phase 04 CI 46487642166: Kotlin compilation failed (TextView selectable setter); fixed in fe008da10340feded986657e66b9da2c0a68179f.
 - CI 46488050225: Kotlin compilation, unit tests and APK assembly succeeded; lint failed on API 27-only windowLightNavigationBar in base API 26 theme. Removed redundant attribute; dark navigation remains default and Activity explicitly clears light system UI flags. No lint suppression. New CI pending.
+
+- [x] Phase 04 successful CI 46488861608 (compile, tests, lint, APK).
+## 05
+- [ ] New unit tests and Android CI.
+- [ ] Device test incoming/outgoing marker with peer confirmation; app gates cleanup per account until both pass.
+- [ ] Test full/quick cleanup only on disposable conversations; groups read-only, channels excluded.
+- [ ] Stable owner-held signing key configured and fingerprint verified across two builds.
+- [ ] Device flow, offline/stop/restart, 16KB alignment, security audit and performance.

@@ -67,15 +67,24 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
             ScanMessage(m.id,m.date.toLong(),m.editDate.toLong(),text(m.content))
         }
     }
+    private fun readMessage(chatId:Long,messageId:Long):TdApi.Message? {
+        stop.check()
+        val r=request(TdApi.GetMessage(chatId,messageId),false)
+        stop.check()
+        if(r is TdApi.Error && r.code==404) return null
+        if(r is TdApi.Error) throw ScanFailure("TD_"+r.code)
+        return r as? TdApi.Message ?: throw ScanFailure("TD_RESPONSE")
+    }
     override fun remove(chat: ChatRef, message: ScanMessage, action: Action, stop: StopToken): Removal {
         stop.check()
         if (chat.kind != ChatKind.PRIVATE) return Removal.FORBIDDEN
         val current = typed<TdApi.Chat>(TdApi.GetChat(chat.id))
         if (kind(current) != ChatKind.PRIVATE) return Removal.FORBIDDEN
-        val m = typed<TdApi.Message>(TdApi.GetMessage(chat.id,message.id))
+        val response=readMessage(chat.id,message.id) ?: return Removal.CHANGED
+        val m=response
         if (m.id != message.id || m.chatId != chat.id) throw ScanFailure("MESSAGE_ID")
         val value = text(m.content)
-        if (value.isNullOrBlank() || !RussianFilter.inspect(value).reject) return Removal.CHANGED
+        if (value.isNullOrBlank() || value != message.text || m.editDate.toLong()!=message.edited || !RussianFilter.inspect(value).reject) return Removal.CHANGED
         val props = typed<TdApi.MessageProperties>(TdApi.GetMessageProperties(chat.id,message.id))
         if (!DeletePolicy.permits(kind(current),props.canBeDeletedOnlyForSelf,current.canBeDeletedOnlyForSelf))
             return Removal.FORBIDDEN
