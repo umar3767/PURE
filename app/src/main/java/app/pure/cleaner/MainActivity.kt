@@ -95,7 +95,7 @@ class MainActivity : Activity() {
         text=value; textSize=size.toFloat(); setTextColor(color)
         typeface=if(bold) Typeface.create(mono(),Typeface.BOLD) else mono()
         includeFontPadding=false; setLineSpacing(dp(3).toFloat(),1f)
-        isTextSelectable=false
+        setTextIsSelectable(false)
     }
     private fun label(text:String,size:Int=16,color:Int=Color.WHITE):TextView =
         textView(text,size,color).also { root.addView(it,params(bottom=12)) }
