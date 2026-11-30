@@ -16,3 +16,5 @@
 ### Evidence
 - PASS: compiled exact DeletePolicy.kt (Git blob 531f264c64e22ca35467bc2ccae381ddbc62eefd) with local kotlinc and ran a standalone exhaustive harness on JVM: 24/24. This is not the Android JUnit execution.
 - CI run https://github.com/umar3767/PURE/actions/runs/46470497306 started; result pending at time of recording.
+
+- CI #1 FAILED in dependency setup: `sdkmanager: command not found` (exit 127), no Android compilation occurred. Fix commit `40a08096ae7f9bd99af2ae64b8c706d0f183e5ab` adds explicit Android command-line tools setup. Verification pending on new run.
