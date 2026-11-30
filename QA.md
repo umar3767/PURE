@@ -3,7 +3,7 @@
 - [x] Документация и требования зафиксированы.
 ## 01
 - [x] Статическая сверка: TDLib deleteMessages revoke всегда true для супергрупп, каналов и секретных чатов; эти типы запрещены политикой.
-- [ ] CI: сборка TDLib, APK, lint и JUnit. Не считать выполненным до успешного запуска.
+- [x] CI: сборка TDLib, APK, lint и JUnit; успешный запуск #3.
 - [ ] Реальный телефон ARM64: установка, вход по номеру и коду, 2FA при наличии, повторный запуск.
 - [ ] Два тестовых аккаунта: точный маркер PURE_PHASE01_TEST в личном чате, удаление только у себя; собеседник по-прежнему видит маркер.
 - [ ] Проверка входящего и исходящего маркера отдельно; сверка обычной группы без фактического удаления.
@@ -20,3 +20,5 @@
 - CI #1 FAILED in dependency setup: `sdkmanager: command not found` (exit 127), no Android compilation occurred. Fix commit `40a08096ae7f9bd99af2ae64b8c706d0f183e5ab` adds explicit Android command-line tools setup. Verification pending on new run.
 
 - CI #2 (https://github.com/umar3767/PURE/actions/runs/46471516056): Android SDK installation, official native TDLib build, Kotlin/Java compilation, testDebugUnitTest and assembleDebug completed; lintDebug FAILED solely on generated TdApi.java (5382 KB, LintError: source too large). Six warnings reported; full report not retained. No APK artifact published. Raise PSI limits to 32768 KB and scope LintError exclusion to generated upstream TdApi.java only; keep abortOnError and all PURE lint checks. Separate TDLib cache save from app build and retain QA reports even on failure. Verification pending.
+
+CI #3 SUCCESS: https://github.com/umar3767/PURE/actions/runs/46475008425 (88e020b0f1f3861262c76081c5396b5c7c0d02f7). All build job steps succeeded: native TDLib, JUnit task, APK assembly, lint, native library presence and artifact upload. APK artifact ID 15406702228, QA artifact ID 15405138890. Real device authorization and local-only deletion test remain pending; phase 02 not started.
