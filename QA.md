@@ -49,3 +49,6 @@ Owner requests no channel scanning. Main/archive channels excluded at enumeratio
 - [ ] Device visual inspection: small screens, system insets, keyboard, larger font scale, screen reader, rotation.
 - [ ] Device flow: authorization, last successful preview timestamp, full/quick gating, event counters, stop, result, resume, background cancellation.
 - [ ] Stable signing and integration verification remain phase 05; debug signature may differ between CI runs.
+
+- Phase 04 CI 46487642166: Kotlin compilation failed (TextView selectable setter); fixed in fe008da10340feded986657e66b9da2c0a68179f.
+- CI 46488050225: Kotlin compilation, unit tests and APK assembly succeeded; lint failed on API 27-only windowLightNavigationBar in base API 26 theme. Removed redundant attribute; dark navigation remains default and Activity explicitly clears light system UI flags. No lint suppression. New CI pending.
