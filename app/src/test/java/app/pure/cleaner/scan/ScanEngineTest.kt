@@ -1,0 +1,116 @@
+package app.pure.cleaner.scan
+
+import app.pure.cleaner.ChatKind
+import org.junit.Assert.*
+import org.junit.Test
+
+class ScanEngineTest {
+    private class Memory: ScanStore {
+        val states = mutableMapOf<Pair<Long,Action>,Saved>()
+        override fun load(account: Long, action: Action) = states[account to action] ?: Saved()
+        override fun save(account: Long, action: Action, state: Saved) { states[account to action] = state }
+    }
+    private class Fake: ScanPort {
+        var account = 1L
+        var now = 1000L
+        var fail = false
+        var deny = false
+        var changed = false
+        var list = listOf(ChatRef(1,"test",ChatKind.PRIVATE),ChatRef(2,"channel",ChatKind.CHANNEL))
+        val data = mutableMapOf<Long,MutableList<ScanMessage>>()
+        val removals = mutableListOf<Pair<Long,Long>>()
+        val checked = mutableListOf<Pair<Long,Long>>()
+        override fun accountId() = account
+        override fun serverTime() = now
+        override fun chats() = list
+        override fun history(chat: ChatRef, anchor: Long, limit: Int): List<ScanMessage> {
+            if(fail) throw ScanFailure("OFFLINE")
+            return data[chat.id].orEmpty().filter { anchor == 0L || it.id <= anchor }.sortedByDescending { it.id }.take(2)
+        }
+        override fun remove(chat: ChatRef, message: ScanMessage, action: Action, stop: StopToken): Removal {
+            stop.check()
+            checked.add(chat.id to message.id)
+            if(deny) return Removal.FORBIDDEN
+            if(changed) return Removal.CHANGED
+            if(action == Action.PREVIEW) return Removal.WOULD_DELETE
+            removals.add(chat.id to message.id)
+            data[chat.id]?.removeAll { it.id == message.id }
+            return Removal.DELETED
+        }
+        fun seed() {
+            data[1] = (1L..9L).map { ScanMessage(it,800,0,if(it%2==0L) "bad" else "ok") }.toMutableList()
+            data[2] = mutableListOf(ScanMessage(1,800,0,"bad"))
+        }
+    }
+    private fun engine(f: Fake, s: Memory) = ScanEngine(f,s) { it == "bad" }
+    @Test fun fullPaginationShortPagesAnchorDeletionAndForbiddenChat() {
+        val f=Fake().apply { seed() }; val s=Memory()
+        val r=engine(f,s).run(ScanMode.FULL,Action.CLEAN,false,StopToken())
+        assertEquals(Outcome.DONE,r.outcome); assertEquals(10L,r.counts.visited)
+        assertEquals(4L,r.counts.deleted); assertEquals(1L,r.counts.skipped)
+        assertEquals(setOf(2L,4L,6L,8L),f.removals.map{it.second}.toSet())
+        assertEquals(1000L,s.load(1,Action.CLEAN).success!!.time)
+    }
+    @Test fun quickRequiresFullAndPreviewIsolated() {
+        val f=Fake().apply { seed() }; val s=Memory()
+        assertEquals("FULL_REQUIRED",engine(f,s).run(ScanMode.QUICK,Action.CLEAN,false,StopToken()).code)
+        val r=engine(f,s).run(ScanMode.FULL,Action.PREVIEW,false,StopToken())
+        assertEquals(4L,r.counts.wouldDelete); assertTrue(f.removals.isEmpty())
+        assertNull(s.load(1,Action.CLEAN).success)
+        f.account=2
+        assertEquals("FULL_REQUIRED",engine(f,s).run(ScanMode.QUICK,Action.PREVIEW,false,StopToken()).code)
+    }
+    @Test fun quickIncludesOldEditsNewMessagesAndNewChats() {
+        val f=Fake().apply { seed() }; val s=Memory()
+        engine(f,s).run(ScanMode.FULL,Action.PREVIEW,false,StopToken())
+        f.checked.clear(); f.now=2000
+        f.data[1]!!.add(ScanMessage(10,1200,0,"bad"))
+        f.data[1]!!.removeAll { it.id==1L }; f.data[1]!!.add(ScanMessage(1,800,1100,"bad"))
+        f.list=f.list+ChatRef(3,"archive",ChatKind.PRIVATE)
+        f.data[3]=mutableListOf(ScanMessage(1,100,0,"bad"))
+        val r=engine(f,s).run(ScanMode.QUICK,Action.PREVIEW,false,StopToken())
+        assertEquals(Outcome.DONE,r.outcome)
+        assertEquals(setOf(1L to 10L,1L to 1L,3L to 1L),f.checked.toSet())
+        assertEquals(3L,r.counts.checked)
+    }
+    @Test fun cancelAndFailurePreserveWatermarkAndResume() {
+        val f=Fake().apply { seed() }; val s=Memory()
+        engine(f,s).run(ScanMode.FULL,Action.PREVIEW,false,StopToken())
+        f.now=2000
+        val stop=StopToken()
+        val r=engine(f,s).run(ScanMode.FULL,Action.PREVIEW,false,stop) { if(it.operation=="PAGE") stop.cancel() }
+        assertEquals(Outcome.STOPPED,r.outcome); assertEquals(1000L,s.load(1,Action.PREVIEW).success!!.time)
+        assertNotNull(s.load(1,Action.PREVIEW).pending)
+        f.fail=true
+        assertEquals(Outcome.FAILED,engine(f,s).run(ScanMode.FULL,Action.PREVIEW,true,StopToken()).outcome)
+        assertEquals(1000L,s.load(1,Action.PREVIEW).success!!.time)
+        f.fail=false
+        assertEquals(Outcome.DONE,engine(f,s).run(ScanMode.FULL,Action.PREVIEW,true,StopToken()).outcome)
+        assertNull(s.load(1,Action.PREVIEW).pending)
+    }
+    @Test fun duplicateChatsAndDeniedOrChangedDoNotCountAsDeleted() {
+        val f=Fake().apply { seed(); deny=true; list=list+list }; val s=Memory()
+        val r=engine(f,s).run(ScanMode.FULL,Action.CLEAN,false,StopToken())
+        assertEquals(2,r.counts.chats); assertEquals(0L,r.counts.deleted); assertEquals(5L,r.counts.skipped)
+        f.deny=false; f.changed=true
+        assertEquals(0L,engine(f,s).run(ScanMode.FULL,Action.CLEAN,false,StopToken()).counts.deleted)
+    }
+    @Test fun allUnsupportedKindsFailClosed() {
+        val f=Fake(); val s=Memory()
+        f.list=ChatKind.entries.filter{it!=ChatKind.PRIVATE}.mapIndexed { i,k -> ChatRef(i+1L,"",k) }
+        f.list.forEach { f.data[it.id]=mutableListOf(ScanMessage(1,1,0,"bad")) }
+        val r=engine(f,s).run(ScanMode.FULL,Action.CLEAN,false,StopToken())
+        assertEquals(f.list.size.toLong(),r.counts.skipped); assertTrue(f.checked.isEmpty())
+    }
+    @Test fun overlappingTimestampAndCompletedChatResume() {
+        val f=Fake().apply { seed() }; val s=Memory()
+        val stop=StopToken()
+        engine(f,s).run(ScanMode.FULL,Action.PREVIEW,false,stop) { if(it.operation=="CHAT_DONE") stop.cancel() }
+        f.data[1]!!.add(ScanMessage(11,998,0,"bad")); f.now=1100
+        f.checked.clear()
+        val r=engine(f,s).run(ScanMode.FULL,Action.PREVIEW,true,StopToken())
+        assertEquals(Outcome.DONE,r.outcome)
+        assertEquals(listOf(1L to 11L),f.checked)
+        assertEquals(1000L,s.load(1,Action.PREVIEW).success!!.time)
+    }
+}
