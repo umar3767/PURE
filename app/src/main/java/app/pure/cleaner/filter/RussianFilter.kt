@@ -10,8 +10,7 @@ data class FilterVerdict(val reject: Boolean, val reason: Reason? = null)
 object RussianFilter {
     private val invisible = Regex("[\\p{Cf}\\p{Mn}\\p{Me}]")
     private val words = Regex("[\\p{L}\\p{N}]+")
-    private val repeats = Regex("(.)\\1{1,}")
-    private val direct = Regex("(?:(?:на|по|за|про|до|от|об|под|вы|пере|при|раз|с|у|в|не|ни|из|недо|ох|рас|вз|без)*)?(?:ху[йеяию]|хуйн|пизд|пиздз|пиздe|пизд[з]ц|пезд|пизж|еб(?:а|у|и|л|н|е|о|к|т|с|ш)|ебан|ёб|бля(?:д|т|х|ш|н)?|муд(?:ак|ил|оз|ень)|манд(?:а|ав|ов|юк)|залуп|гандон|пид(?:ор|ар|ер|р|рас)|пед(?:ик|ераст)|долбоеб|дроч|шлюх|сука|суч(?:ка|ар|он)|жоп|говн|сран|срать|насра|обосра|засра|посра|ссан|ссать|обосс|перд|хер(?:ня|ов|ак|ач|ить)?|хрен(?:ово|ов|ь|ач)?)[а-я]*")
+    private val direct = Regex("(?:(?:на|по|за|про|до|от|об|под|вы|пере|при|раз|с|у|в|не|ни|из|недо|ох|рас|вз|без|о|а|обо){0,3})(?:ху[йеяию]|хуйн|пизд|пезд|пизж|еб(?:а|у|и|л|н|е|о|к|т|с|ш)|ебан|ёб|бля(?:д|т|х|ш|н)?|муд(?:ак|ил|оз|ень)|манд(?:а|ав|ов|юк)|залуп|гандон|пид(?:ор|ар|ер|р|рас)|пед(?:ик|ераст)|долбоеб|дроч|шлюх|сука|суч(?:ка|ар|он)|жоп|говн|сран|срать|насра|обосра|засра|посра|ссан|ссать|обосс|перд|хер(?:ня|ов|ак|ач|ить)?|хрен(?:ово|ов|ь|ач)?)[а-я]*")
     private val exact = mapOf(
         Reason.INSULT to setOf("идиот","идиотка","идиоты","дебил","дебилка","дебилы","дебильный","кретин","кретинка","мразь","мразота","тварь","ублюдок","ублюдки","урод","уродина","уроды","чмо","чмошник","лох","лохушка","лошара","мудак","мудаки","гнида","гниды","тупица","тупой","тупая","тупые","шалава","шалавы","проститутка","проститутки","падла","сволочь","сволочи","скотина","гадина","петух","позорище","ничтожество","днище","даун","дегенерат"),
         Reason.VULGAR to setOf("секс","сексуальный","сексуальная","порно","порнуха","эротика","эротический","минет","анал","анальный","кунилингус","оргазм","мастурбация","мастурбировать","сиськи","сиська","членосос","вагина","пенис","трахать","трахаться","трахни","отсоси","соси","сосать","отсос","писюн","пиписька","писька","попа","пипец","капец","блин","бл","бляха","бляхамуха","епт","епта","епть","ебт","ёпт","ёмае","еклмн","ядрить","хрен","фиг","фига","фигня","нифига","офигеть","офигел","офигела","охренеть","нахрен","похрен"),
@@ -39,6 +38,13 @@ object RussianFilter {
         return s.map { latin[it] ?: visual[it] ?: it }.joinToString("")
     }
     private fun visualForm(value: String) = value.map { visual[it] ?: it }.joinToString("")
+    private fun collapseRuns(word: String): String = buildString(word.length) {
+        var previous: Char? = null
+        for (ch in word) {
+            if (ch != previous) append(ch)
+            previous = ch
+        }
+    }
     private fun classify(word: String): Reason? {
         if (word in allowed || word.startsWith("педикюр") || word.startsWith("мандарин") || word.startsWith("мандат")) return null
         exact.forEach { (reason, set) -> if (word in set) return reason }
@@ -55,7 +61,7 @@ object RussianFilter {
             for (match in words.findAll(form)) {
                 val token = match.value
                 classify(token)?.let { return FilterVerdict(true, it) }
-                val compact = repeats.replace(token, "$1")
+                val compact = collapseRuns(token)
                 if (compact != token) classify(compact)?.let { return FilterVerdict(true, it) }
             }
             // Only run cross-separator matching when a separator actually occurs inside a root.
