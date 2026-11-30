@@ -7,6 +7,11 @@ import android.os.Looper
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 import java.io.File
+import app.pure.cleaner.scan.*
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicBoolean
 
 class TelegramGateway(
     context: Context, private val apiId: Int, private val apiHash: String,
@@ -16,8 +21,10 @@ class TelegramGateway(
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private lateinit var client: Client
-    private var closed = false
-    var ready = false
+    @Volatile private var closed = false
+    private val scanBusy = AtomicBoolean(false)
+    @Volatile private var activeStop: StopToken? = null
+    @Volatile var ready = false
         private set
     fun start() {
         System.loadLibrary("tdjni")
@@ -120,7 +127,74 @@ class TelegramGateway(
             }
         }
     }
+    /** Worker-only requests. Never retries an uncertain deletion. */
+    private fun scanRequest(query: TdApi.Function<*>, mutation: Boolean, stop: StopToken): TdApi.Object {
+        var attempt = 0
+        while (true) {
+            stop.check()
+            if (!ready || closed) throw ScanFailure("SESSION")
+            val response = AtomicReference<TdApi.Object>()
+            val latch = CountDownLatch(1)
+            client.send(query) { obj -> response.set(obj); latch.countDown() }
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
+            while (!latch.await(200, TimeUnit.MILLISECONDS)) {
+                // Wait for a mutation's acknowledgement even when Stop was pressed.
+                if (!mutation) stop.check()
+                if (System.nanoTime() >= deadline) {
+                    if (mutation) throw ScanFailure("DELETE_UNCONFIRMED")
+                    throw ScanFailure("TIMEOUT")
+                }
+            }
+            val result = response.get() ?: throw ScanFailure("TD_RESPONSE")
+            if (mutation || result !is TdApi.Error) return result
+            if (++attempt >= 3) return result
+            val wait = when {
+                result.code == 429 -> Regex("[0-9]+").find(result.message)?.value?.toLongOrNull()
+                    ?.takeIf { it in 1..60 } ?: return result
+                result.code >= 500 -> attempt.toLong()
+                else -> return result
+            }
+            repeat((wait*5).toInt()) { stop.check(); Thread.sleep(200) }
+        }
+    }
+    fun previewState(done: (Saved?) -> Unit) {
+        if (!ready || closed || !scanBusy.compareAndSet(false,true)) { done(null); return }
+        val stop = StopToken()
+        activeStop = stop
+        Thread {
+            val saved = try {
+                val port = TdScanPort({ q,m -> scanRequest(q,m,stop) },stop)
+                EncryptedScanStore(SecureStore(app)).load(port.accountId(),Action.PREVIEW)
+            } catch (_: Exception) { null }
+            activeStop = null
+            scanBusy.set(false)
+            main.post { if (!closed) done(saved) }
+        }.start()
+    }
+    fun startPreview(mode: ScanMode, resume: Boolean, event: (ScanEvent)->Unit, done: (ScanResult)->Unit): StopToken? {
+        if (!ready || closed || !scanBusy.compareAndSet(false,true)) return null
+        val stop = StopToken()
+        activeStop = stop
+        Thread {
+            val result = try {
+                val port = TdScanPort({ q,m ->
+                    // Phase 03 public entry point is intentionally read-only.
+                    if (m) throw ScanFailure("PREVIEW_MUTATION")
+                    scanRequest(q,false,stop)
+                },stop)
+                ScanEngine(port,EncryptedScanStore(SecureStore(app))).run(mode,Action.PREVIEW,resume,stop) { e ->
+                    main.post { if (!closed) event(e) }
+                }
+            } catch (_: Exception) { ScanResult(Outcome.FAILED,Counts(),"INTERNAL") }
+            activeStop = null
+            scanBusy.set(false)
+            main.post { if (!closed) done(result) }
+        }.start()
+        return stop
+    }
     fun close() {
+        activeStop?.cancel()
+
         if (!closed && ::client.isInitialized) { closed = true; ready = false; client.send(TdApi.Close(), null) }
     }
 }

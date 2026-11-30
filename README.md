@@ -7,3 +7,6 @@
 - Для теста на двух отдельных аккаунтах: отправить точный текст PURE_PHASE01_TEST в личный чат, выбрать чат в диагностике PURE, подтвердить удаление маркера только у себя. Проверить на втором аккаунте, что маркер остался. Не тестировать на важных сообщениях.
 - Супергруппы, каналы, секретные и неизвестные чаты заблокированы для удаления. В обычных группах проверка прав доступна, фактическое тестовое удаление отключено.
 - Полная/быстрая очистка отсутствует. Не переходить к этапу 02 до подтверждённой сборки и ручной проверки.
+
+## Phase 03 diagnostic
+Full and quick previews available in APK; no bulk deletion in UI. New/edited filtering uses server start-time watermark with overlap and scans history to find older edits; quick saves filter work but may still fetch all history. Resume restarts incomplete chat and checks edits in completed chats. Preview checkpoints are isolated from cleanup. Private-chat only deletion adapter exists for later integration; all other chat types skipped pending permission verification. A single exact Phase 01 marker test remains available. No message texts recorded. Real account scan uses only main/archive lists and accessible history; no atomic Telegram snapshot.

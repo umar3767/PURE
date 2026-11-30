@@ -30,3 +30,11 @@ Owner reports APK installs, Telegram login succeeds, and requested private-chat 
 - [ ] Run filter tests and performance smoke test in CI.
 - [ ] Verify full Android build and lint after filter changes.
 - [x] No connection from filter to deletion or real chats.
+
+CI #4 / phase02 latest: https://github.com/umar3767/PURE/actions/runs/46480247774 completed successfully. Filter tests and Android CI passed.
+
+## 03
+- [ ] Fake port tests: short pages, anchor deletion, duplicates, archive/new chats, old edits, cancellation/resume, permission denial and action/account isolation.
+- [ ] Android CI: compile, tests, lint and artifacts.
+- [ ] Real device read-only full and incremental preview; cancel and resume.
+- [ ] Live cleanup remains disabled in UI; verify private incoming/outgoing and failure paths on dedicated test accounts before enabling production mass deletion.

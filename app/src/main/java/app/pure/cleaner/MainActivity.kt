@@ -9,6 +9,7 @@ import android.text.InputType
 import android.view.WindowManager
 import android.widget.*
 import org.drinkless.tdlib.TdApi
+import app.pure.cleaner.scan.*
 
 class MainActivity : Activity() {
     private lateinit var root: LinearLayout
@@ -17,6 +18,7 @@ class MainActivity : Activity() {
     private var gateway: TelegramGateway? = null
     private var state: TdApi.AuthorizationState? = null
     private var generation = 0
+    private var scanStop: StopToken? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -36,8 +38,8 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.BLACK)
         }
         setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(root) })
-        label("PURE_ / PHASE 01", 24)
-        label("Диагностика Telegram · очистка отключена", 13)
+        label("PURE_ / PHASE 03", 24)
+        label("Диагностика сканирования · без массового удаления", 13)
         status = label(message)
     }
     private fun label(text: String, size: Int = 16): TextView = TextView(this).apply {
@@ -100,6 +102,18 @@ class MainActivity : Activity() {
     }
     private fun home() {
         page("[ OK ] Аккаунт подключён")
+        val currentPage = generation
+        gateway?.previewState { saved ->
+            if (currentPage != generation) return@previewState
+            if (saved == null) { label("Контрольная точка недоступна. Попробуйте открыть приложение заново."); return@previewState }
+            if (saved.pending != null) {
+                label("Есть прерванная проверка")
+                button("Продолжить проверку") { preview(saved.pending.mode,true) }
+            }
+            button("Полная проверка (без удаления)") { preview(ScanMode.FULL,false) }
+            if (saved.success != null) button("Быстрая проверка (без удаления)") { preview(ScanMode.QUICK,false) }
+        }
+
         button("Проверить права на последнем сообщении") { b ->
             b.isEnabled = false
             val g = generation
@@ -113,6 +127,37 @@ class MainActivity : Activity() {
             }
         }
     }
+    private fun preview(mode: ScanMode, resume: Boolean) {
+        page("[INIT] "+if(mode == ScanMode.FULL) "Полная проверка" else "Быстрая проверка")
+        val currentPage = generation
+        val log = label("", 12)
+        val lines = ArrayDeque<String>()
+        fun append(value: String) {
+            lines.addLast(value)
+            if (lines.size > 15) lines.removeFirst()
+            log.text = lines.joinToString("\n")
+        }
+        fun stats(c: Counts) = "Чатов: "+c.chats+"\nПросмотрено: "+c.visited+"\nПроверено фильтром: "+c.checked+
+            "\nНайдено: "+c.matched+"\nМожно удалить: "+c.wouldDelete+"\nПропущено: "+c.skipped+
+            "\nУдалено: "+c.deleted
+        val stopButton = button("Остановить") { b -> scanStop?.cancel(); b.isEnabled = false; append("[STOP] Остановка") }
+        scanStop = gateway?.startPreview(mode,resume,{ event ->
+            if (generation == currentPage) {
+                status.text = stats(event.counts)
+                if (event.operation != "PAGE") append("["+event.operation+"] "+(event.title ?: ""))
+            }
+        },{ result ->
+            scanStop = null
+            if (generation == currentPage) {
+                status.text = stats(result.counts)
+                append("["+result.outcome+"] "+(result.code ?: ""))
+                stopButton.isEnabled = false
+                button("На главный экран") { home() }
+            }
+        })
+        if (scanStop == null) { append("[ERROR] Сессия занята или недоступна"); stopButton.isEnabled=false; button("Назад"){home()} }
+    }
+    override fun onStop() { scanStop?.cancel(); super.onStop() }
     private fun inspect(chat: TdApi.Chat) {
         val msg = chat.lastMessage ?: return
         page("[CHECK] Проверка прав на последнее сообщение")
@@ -134,5 +179,5 @@ class MainActivity : Activity() {
         }
         button("Назад") { home() }
     }
-    override fun onDestroy() { gateway?.close(); super.onDestroy() }
+    override fun onDestroy() { scanStop?.cancel(); gateway?.close(); super.onDestroy() }
 }

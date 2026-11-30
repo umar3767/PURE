@@ -1,3 +1,4 @@
 00: complete.
-01: basic gate accepted by owner: CI #3 successful, installed APK, account login and private-chat test marker deletion reported successful. Remaining QA scenarios retained in QA.md.
-02: IN PROGRESS — local RussianFilter and synthetic tests added. CI pending. Phase 03 not started; no real chat scanning or deletion integration.
+01: basic gate accepted by owner; CI #3 and device authorization/private test marker confirmed by owner. Remaining QA in QA.md.
+02: CI successful (run 46480247774).
+03: IN PROGRESS. Full/quick/resume scan core, encrypted per-account checkpoints, read-only diagnostic UI, guarded live adapter and fake-port tests implemented. CI pending. Actual mass deletion deliberately not exposed until integration QA; phase 04 not started.
