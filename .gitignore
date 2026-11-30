@@ -14,3 +14,7 @@ tdlib-data/
 vendor/tdlib/
 *.apk
 *.aab
+
+*.p12
+*.pfx
+signed/
