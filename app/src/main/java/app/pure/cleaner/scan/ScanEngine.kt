@@ -59,7 +59,10 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
             fun persist() = store.save(account, action, Saved(saved.success, Pending(mode, start, completed.toSet(), counts)))
             persist()
             event(ScanEvent("LIST", counts))
-            val chats = port.chats().distinctBy { it.id }
+            // Broadcast channels are outside the scan scope, including archive and resume.
+            val chats = port.chats().filter { it.kind != ChatKind.CHANNEL }.distinctBy { it.id }
+            completed.retainAll(chats.map { it.id }.toSet())
+            persist()
             for (chat in chats) {
                 stop.check()
                 val cutoff = when {

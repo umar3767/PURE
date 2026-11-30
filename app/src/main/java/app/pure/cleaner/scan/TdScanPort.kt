@@ -42,9 +42,10 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
             if (result.chatIds.size >= 100000) throw ScanFailure("CHAT_LIMIT")
             ids.addAll(result.chatIds.toList())
         }
-        return ids.map { id ->
+        return ids.mapNotNull { id ->
             val c = typed<TdApi.Chat>(TdApi.GetChat(id))
-            ChatRef(c.id,c.title,kind(c))
+            val type = kind(c)
+            if (type == ChatKind.CHANNEL) null else ChatRef(c.id,c.title,type)
         }
     }
     private fun text(c: TdApi.MessageContent): String? = when(c) {
@@ -58,11 +59,14 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
         is TdApi.MessagePaidMedia -> c.caption?.text
         else -> null
     }
-    override fun history(chat: ChatRef, anchor: Long, limit: Int): List<ScanMessage> =
-        typed<TdApi.Messages>(TdApi.GetChatHistory(chat.id,anchor,0,limit,false)).messages.map { m ->
+    override fun history(chat: ChatRef, anchor: Long, limit: Int): List<ScanMessage> {
+        // Defensive guard: even a caller bypassing ScanEngine must not load channel history.
+        if (chat.kind == ChatKind.CHANNEL) throw ScanFailure("CHANNEL_EXCLUDED")
+        return typed<TdApi.Messages>(TdApi.GetChatHistory(chat.id,anchor,0,limit,false)).messages.map { m ->
             if (m.chatId != chat.id) throw ScanFailure("HISTORY_CHAT")
             ScanMessage(m.id,m.date.toLong(),m.editDate.toLong(),text(m.content))
         }
+    }
     override fun remove(chat: ChatRef, message: ScanMessage, action: Action, stop: StopToken): Removal {
         stop.check()
         if (chat.kind != ChatKind.PRIVATE) return Removal.FORBIDDEN

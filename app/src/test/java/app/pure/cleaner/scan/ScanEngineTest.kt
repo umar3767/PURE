@@ -18,12 +18,15 @@ class ScanEngineTest {
         var changed = false
         var list = listOf(ChatRef(1,"test",ChatKind.PRIVATE),ChatRef(2,"channel",ChatKind.CHANNEL))
         val data = mutableMapOf<Long,MutableList<ScanMessage>>()
+        val historyCalls = mutableListOf<Long>()
         val removals = mutableListOf<Pair<Long,Long>>()
         val checked = mutableListOf<Pair<Long,Long>>()
         override fun accountId() = account
         override fun serverTime() = now
         override fun chats() = list
         override fun history(chat: ChatRef, anchor: Long, limit: Int): List<ScanMessage> {
+            historyCalls.add(chat.id)
+            check(chat.kind != ChatKind.CHANNEL) { "Channel history must never be requested" }
             if(fail) throw ScanFailure("OFFLINE")
             return data[chat.id].orEmpty().filter { anchor == 0L || it.id <= anchor }.sortedByDescending { it.id }.take(2)
         }
@@ -46,8 +49,8 @@ class ScanEngineTest {
     @Test fun fullPaginationShortPagesAnchorDeletionAndForbiddenChat() {
         val f=Fake().apply { seed() }; val s=Memory()
         val r=engine(f,s).run(ScanMode.FULL,Action.CLEAN,false,StopToken())
-        assertEquals(Outcome.DONE,r.outcome); assertEquals(10L,r.counts.visited)
-        assertEquals(4L,r.counts.deleted); assertEquals(1L,r.counts.skipped)
+        assertEquals(Outcome.DONE,r.outcome); assertEquals(9L,r.counts.visited)
+        assertEquals(4L,r.counts.deleted); assertEquals(0L,r.counts.skipped)
         assertEquals(setOf(2L,4L,6L,8L),f.removals.map{it.second}.toSet())
         assertEquals(1000L,s.load(1,Action.CLEAN).success!!.time)
     }
@@ -91,7 +94,7 @@ class ScanEngineTest {
     @Test fun duplicateChatsAndDeniedOrChangedDoNotCountAsDeleted() {
         val f=Fake().apply { seed(); deny=true; list=list+list }; val s=Memory()
         val r=engine(f,s).run(ScanMode.FULL,Action.CLEAN,false,StopToken())
-        assertEquals(2,r.counts.chats); assertEquals(0L,r.counts.deleted); assertEquals(5L,r.counts.skipped)
+        assertEquals(1,r.counts.chats); assertEquals(0L,r.counts.deleted); assertEquals(4L,r.counts.skipped)
         f.deny=false; f.changed=true
         assertEquals(0L,engine(f,s).run(ScanMode.FULL,Action.CLEAN,false,StopToken()).counts.deleted)
     }
@@ -100,7 +103,41 @@ class ScanEngineTest {
         f.list=ChatKind.entries.filter{it!=ChatKind.PRIVATE}.mapIndexed { i,k -> ChatRef(i+1L,"",k) }
         f.list.forEach { f.data[it.id]=mutableListOf(ScanMessage(1,1,0,"bad")) }
         val r=engine(f,s).run(ScanMode.FULL,Action.CLEAN,false,StopToken())
-        assertEquals(f.list.size.toLong(),r.counts.skipped); assertTrue(f.checked.isEmpty())
+        assertEquals(f.list.count { it.kind != ChatKind.CHANNEL }.toLong(),r.counts.skipped); assertTrue(f.checked.isEmpty())
+    }
+    @Test fun channelsNeverFetchHistoryInFullQuickOrResume() {
+        for (action in Action.entries) {
+            val f=Fake().apply { seed() }; val s=Memory()
+            f.list += listOf(ChatRef(4,"archive channel",ChatKind.CHANNEL),
+                ChatRef(5,"discussion group",ChatKind.SUPERGROUP))
+            f.data[4]=mutableListOf(ScanMessage(1,900,0,"bad"))
+            f.data[5]=mutableListOf(ScanMessage(1,900,0,"ok"))
+            val events=mutableListOf<ScanEvent>()
+            val full=engine(f,s).run(ScanMode.FULL,action,false,StopToken()) { events.add(it) }
+            assertEquals(Outcome.DONE,full.outcome)
+            assertEquals(setOf(1L,5L),f.historyCalls.toSet())
+            assertEquals(setOf(1L,5L),s.load(1,action).success!!.chats)
+            assertTrue(events.none { it.title=="channel" || it.title=="archive channel" })
+            f.now=2000
+            f.historyCalls.clear()
+            val stop=StopToken()
+            val interrupted=engine(f,s).run(ScanMode.QUICK,action,false,stop) {
+                if(it.operation=="CHAT_DONE") stop.cancel()
+            }
+            assertEquals(Outcome.STOPPED,interrupted.outcome)
+            val resumed=engine(f,s).run(ScanMode.QUICK,action,true,StopToken())
+            assertEquals(Outcome.DONE,resumed.outcome)
+            assertEquals(setOf(1L,5L),f.historyCalls.toSet())
+            assertTrue(f.removals.none { it.first==2L || it.first==4L })
+        }
+    }
+    @Test fun channelOnlyAccountCompletesWithoutHistory() {
+        val f=Fake().apply { list=list.filter { it.kind==ChatKind.CHANNEL } }; val s=Memory()
+        val r=engine(f,s).run(ScanMode.FULL,Action.PREVIEW,false,StopToken())
+        assertEquals(Outcome.DONE,r.outcome)
+        assertEquals(Counts(),r.counts)
+        assertTrue(f.historyCalls.isEmpty())
+        assertTrue(s.load(1,Action.PREVIEW).success!!.chats.isEmpty())
     }
     @Test fun overlappingTimestampAndCompletedChatResume() {
         val f=Fake().apply { seed() }; val s=Memory()

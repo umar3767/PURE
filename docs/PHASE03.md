@@ -5,3 +5,5 @@
 - Cancellation: check between requests/messages and before mutation, await acknowledgment if mutation already sent. Read requests retry bounded 429/5xx; uncertain mutation never retried, scan aborts without checkpoint advance.
 - Safety: preview never sends mutation, live adapter private chats only, re-fetch current chat and message, re-filter, require local-only properties; revoke=false hardcoded. No atomic check-and-delete on Telegram, concurrent edits can still race. Other types skipped; basic group deferred until device verification. UI exposes preview only; no actual bulk deletion until integration QA. No real data in tests/logs.
 - Scope: accessible main/archive history; text and supported media captions (no audio/video/image recognition). Unavailable history/errors fail rather than claim full completion.
+
+- Channel exclusion: broadcast channels (isChannel=true) are filtered at TDLib enumeration and ScanEngine, with a defensive history guard. Neither normal nor archived channel posts are requested, counted, matched or removed. Other groups retain prior behavior.

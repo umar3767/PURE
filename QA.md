@@ -27,14 +27,17 @@ CI #3 SUCCESS: https://github.com/umar3767/PURE/actions/runs/46475008425 (88e020
 Owner reports APK installs, Telegram login succeeds, and requested private-chat test marker deletion works. No independent device inspection; other scenarios (2FA, outgoing marker, groups, failures, 16KB alignment) remain unverified and must be revisited before production. Phase 01 basic gate accepted by owner.
 
 ## 02
-- [ ] Run filter tests and performance smoke test in CI.
-- [ ] Verify full Android build and lint after filter changes.
+- [x] Run filter tests and performance smoke test in CI.
+- [x] Verify full Android build and lint after filter changes.
 - [x] No connection from filter to deletion or real chats.
 
 CI #4 / phase02 latest: https://github.com/umar3767/PURE/actions/runs/46480247774 completed successfully. Filter tests and Android CI passed.
 
 ## 03
-- [ ] Fake port tests: short pages, anchor deletion, duplicates, archive/new chats, old edits, cancellation/resume, permission denial and action/account isolation.
-- [ ] Android CI: compile, tests, lint and artifacts.
+- [x] Fake port tests (previous scope, successful CI run 46482609504): short pages, anchor deletion, duplicates, archive/new chats, old edits, cancellation/resume, permission denial and action/account isolation.
+- [x] Android CI: compile, tests, lint and artifacts (previous scope, run 46482609504).
 - [ ] Real device read-only full and incremental preview; cancel and resume.
 - [ ] Live cleanup remains disabled in UI; verify private incoming/outgoing and failure paths on dedicated test accounts before enabling production mass deletion.
+
+### Phase 03 scope change
+Owner requests no channel scanning. Main/archive channels excluded at enumeration and engine boundary; history has defensive guard. Tests now reject any attempted channel history request and exercise full, quick, resume, both actions, channel-only account and group retention. New CI pending.
