@@ -11,5 +11,6 @@ secrets.properties
 *.session
 *.session-journal
 tdlib-data/
+vendor/tdlib/
 *.apk
 *.aab
