@@ -1,0 +1,2 @@
+# Instructions
+Read MASTER_SPEC.md, ROADMAP.md, PROGRESS.md and QA.md before work. Implement only the approved current stage. Preserve the approved black-and-white terminal UX. Never commit secrets, sessions or chat contents. Never delete messages for everyone. Fail closed when local-only deletion is uncertain. Test with synthetic messages and test accounts before real deletion. Record actual test commands/results and blockers; do not fabricate QA. Update progress and stop at stage boundary.
