@@ -12,3 +12,7 @@
 - [ ] Проверка безопасности native build и 16KB page alignment.
 ## Позже
 Пагинация, фильтр, контрольные точки, отмена, массовые операции и финальный UI не реализованы.
+
+### Evidence
+- PASS: compiled exact DeletePolicy.kt (Git blob 531f264c64e22ca35467bc2ccae381ddbc62eefd) with local kotlinc and ran a standalone exhaustive harness on JVM: 24/24. This is not the Android JUnit execution.
+- CI run https://github.com/umar3767/PURE/actions/runs/46470497306 started; result pending at time of recording.
