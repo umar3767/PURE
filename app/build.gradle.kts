@@ -2,6 +2,10 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
     namespace = "app.pure.cleaner"
     compileSdk = 35
+    lint {
+        lintConfig = file("lint.xml")
+        abortOnError = true
+    }
     defaultConfig {
         applicationId = "app.pure.cleaner"
         minSdk = 26

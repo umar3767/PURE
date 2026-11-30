@@ -18,3 +18,5 @@
 - CI run https://github.com/umar3767/PURE/actions/runs/46470497306 started; result pending at time of recording.
 
 - CI #1 FAILED in dependency setup: `sdkmanager: command not found` (exit 127), no Android compilation occurred. Fix commit `40a08096ae7f9bd99af2ae64b8c706d0f183e5ab` adds explicit Android command-line tools setup. Verification pending on new run.
+
+- CI #2 (https://github.com/umar3767/PURE/actions/runs/46471516056): Android SDK installation, official native TDLib build, Kotlin/Java compilation, testDebugUnitTest and assembleDebug completed; lintDebug FAILED solely on generated TdApi.java (5382 KB, LintError: source too large). Six warnings reported; full report not retained. No APK artifact published. Raise PSI limits to 32768 KB and scope LintError exclusion to generated upstream TdApi.java only; keep abortOnError and all PURE lint checks. Separate TDLib cache save from app build and retain QA reports even on failure. Verification pending.

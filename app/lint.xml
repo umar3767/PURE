@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Only the known analyzer-size failure in pinned upstream generated code.
+         All PURE sources and other lint issue types remain checked. -->
+    <issue id="LintError">
+        <ignore path="../vendor/tdlib/java/org/drinkless/tdlib/TdApi.java" />
+    </issue>
+</lint>
