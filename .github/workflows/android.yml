@@ -1,4 +1,4 @@
-name: Phase 01 Android
+name: PURE Android
 on:
   push:
     branches: [main]
@@ -54,7 +54,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: PURE-phase01-qa
+          name: PURE-phase02-qa
           path: |
             app/build/reports/lint-results-debug.*
             app/build/test-results/testDebugUnitTest/*.xml
@@ -63,6 +63,6 @@ jobs:
         run: unzip -l app/build/outputs/apk/debug/app-debug.apk | grep 'lib/arm64-v8a/libtdjni.so'
       - uses: actions/upload-artifact@v4
         with:
-          name: PURE-phase01-debug
+          name: PURE-phase02-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

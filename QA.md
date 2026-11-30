@@ -22,3 +22,11 @@
 - CI #2 (https://github.com/umar3767/PURE/actions/runs/46471516056): Android SDK installation, official native TDLib build, Kotlin/Java compilation, testDebugUnitTest and assembleDebug completed; lintDebug FAILED solely on generated TdApi.java (5382 KB, LintError: source too large). Six warnings reported; full report not retained. No APK artifact published. Raise PSI limits to 32768 KB and scope LintError exclusion to generated upstream TdApi.java only; keep abortOnError and all PURE lint checks. Separate TDLib cache save from app build and retain QA reports even on failure. Verification pending.
 
 CI #3 SUCCESS: https://github.com/umar3767/PURE/actions/runs/46475008425 (88e020b0f1f3861262c76081c5396b5c7c0d02f7). All build job steps succeeded: native TDLib, JUnit task, APK assembly, lint, native library presence and artifact upload. APK artifact ID 15406702228, QA artifact ID 15405138890. Real device authorization and local-only deletion test remain pending; phase 02 not started.
+
+## Device confirmation — 2026-11-30
+Owner reports APK installs, Telegram login succeeds, and requested private-chat test marker deletion works. No independent device inspection; other scenarios (2FA, outgoing marker, groups, failures, 16KB alignment) remain unverified and must be revisited before production. Phase 01 basic gate accepted by owner.
+
+## 02
+- [ ] Run filter tests and performance smoke test in CI.
+- [ ] Verify full Android build and lint after filter changes.
+- [x] No connection from filter to deletion or real chats.

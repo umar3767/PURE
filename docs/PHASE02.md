@@ -1,0 +1,4 @@
+# Phase 02 — Russian filter
+Pure Kotlin; no Android/Telegram dependency, network, model, dictionary downloads, or logging.
+Rules: NFKC/case/zero-width normalization, phonetic and visual transliteration, controlled repeated letters, bounded punctuation/space joins, masks, roots, short expressions, abbreviations, common insults and vulgar words. A small allowlist protects known benign substrings. The broad policy intentionally catches some ordinary uses (e.g. medical sexual vocabulary, mild euphemisms). Not a semantic classifier; sarcasm, novel slang and ambiguous hints may be missed. False positives remain possible, including cross-language homographs and punctuation joins. Never treat a filter result as permission to delete.
+Tests: synthetic direct and evasive cases, benign words, no content in verdict, performance smoke test. No real chats used; no integration with deletion in phase 02.
