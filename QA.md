@@ -41,3 +41,11 @@ CI #4 / phase02 latest: https://github.com/umar3767/PURE/actions/runs/4648024777
 
 ### Phase 03 scope change
 Owner requests no channel scanning. Main/archive channels excluded at enumeration and engine boundary; history has defensive guard. Tests now reject any attempted channel history request and exercise full, quick, resume, both actions, channel-only account and group retention. New CI pending.
+
+- [x] Updated channel-exclusion CI run 46485792025 completed successfully. Device verification deferred by owner to final QA.
+
+## 04
+- [ ] Android build, lint, UI presentation unit tests.
+- [ ] Device visual inspection: small screens, system insets, keyboard, larger font scale, screen reader, rotation.
+- [ ] Device flow: authorization, last successful preview timestamp, full/quick gating, event counters, stop, result, resume, background cancellation.
+- [ ] Stable signing and integration verification remain phase 05; debug signature may differ between CI runs.

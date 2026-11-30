@@ -10,8 +10,8 @@ android {
         applicationId = "app.pure.cleaner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.1-phase03"
+        versionCode = 5
+        versionName = "0.4-phase04"
         ndk { abiFilters += "arm64-v8a" }
     }
     sourceSets.getByName("main") {

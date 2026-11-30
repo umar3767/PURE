@@ -12,3 +12,6 @@
 Full and quick previews available in APK; no bulk deletion in UI. New/edited filtering uses server start-time watermark with overlap and scans history to find older edits; quick saves filter work but may still fetch all history. Resume restarts incomplete chat and checks edits in completed chats. Preview checkpoints are isolated from cleanup. Private-chat only deletion adapter exists for later integration; all other chat types skipped pending permission verification. A single exact Phase 01 marker test remains available. No message texts recorded. Real account scan uses only main/archive lists and accessible history; no atomic Telegram snapshot.
 
 Каналы полностью исключены из полной, быстрой и возобновлённой проверки; приложение получает метаданные списка чатов для определения их типа, но не запрашивает историю каналов. Обычные группы и супергруппы остаются в прежней области проверки.
+
+## Phase 04 terminal UI
+Black/white native screens, home status and last successful preview start time, full/quick/resume controls, actual counters and bounded event log, stop and result. No percentages without a known total. Channels remain excluded. Mass deletion still not exposed; device QA and stable signing deferred to phase 05.
