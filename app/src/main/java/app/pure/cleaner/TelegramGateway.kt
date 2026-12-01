@@ -83,11 +83,11 @@ class TelegramGateway(
         }
     }
     fun recentChats(result: (List<TdApi.Chat>) -> Unit) {
-        if (!ready) return
+        if (!ready) { result(emptyList()); return }
         val list = TdApi.ChatListMain()
         send(TdApi.LoadChats(list, 30)) {
             send(TdApi.GetChats(list, 30)) { obj ->
-                if (obj !is TdApi.Chats) { onError("Не удалось получить чаты"); return@send }
+                if (obj !is TdApi.Chats) { onError("Не удалось получить чаты"); result(emptyList()); return@send }
                 val ids = obj.chatIds
                 val chats = mutableListOf<TdApi.Chat>()
                 if (ids.isEmpty()) { result(chats); return@send }

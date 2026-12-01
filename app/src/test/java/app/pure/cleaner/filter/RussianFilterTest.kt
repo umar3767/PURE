@@ -23,6 +23,15 @@ class RussianFilterTest {
         assertFalse(result.toString().contains("пиздец"))
         assertNull(RussianFilter.inspect("Здравствуйте").reason)
     }
+    @Test(timeout=15000) fun unicodeStressDoesNotThrow() {
+        val random=kotlin.random.Random(92)
+        val alphabet="абвгдежзийклмнопрстуфхцчшщэюяabcdefghijklmnopqrstuvwxyz0123456789 🧪_-*\u200b"
+        repeat(1000) {
+            val input=buildString { repeat(random.nextInt(0,160)) { append(alphabet[random.nextInt(alphabet.length)]) } }
+            RussianFilter.inspect(input)
+        }
+        assertTrue(RussianFilter.inspect("а".repeat(4096)+" идиот").reject)
+    }
     @Test(timeout=10000) fun boundedPerformanceSmokeTest() {
         val clean = "Сегодня обычный день. Учебник и тетрадь. ".repeat(100)
         repeat(60) { assertFalse(RussianFilter.inspect(clean).reject) }

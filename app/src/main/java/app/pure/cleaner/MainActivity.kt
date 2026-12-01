@@ -276,7 +276,7 @@ class MainActivity : Activity() {
             if(lines.size>12) lines.removeFirst()
             log.text=lines.joinToString("\n")
         }
-        val stopButton=button("Остановить",fixed=true){b->
+        button("Остановить",fixed=true){b->
             scanStop?.cancel();b.isEnabled=false;status.text="[ STOP ] Остановка"
             append("[ STOP ] Запрошена остановка")
         }
@@ -306,7 +306,7 @@ class MainActivity : Activity() {
             Outcome.STOPPED -> "Проверка остановлена. Можно продолжить с сохранённой контрольной точки."
             Outcome.FAILED -> if(result.counts.errors>0) "Не все чаты доступны. Остальные обработаны, контрольная точка не продвинута. Можно продолжить после устранения ошибки." else "Проверка не завершена. Последняя успешная контрольная точка не изменена."
         })
-        if(result.outcome!=Outcome.DONE) caption("Счётчики относятся к текущей попытке. Уже выполненные удаления необратимы; неподтверждённое удаление могло произойти.")
+        if(result.outcome!=Outcome.DONE) caption(if(action==Action.CLEAN) "Счётчики текущей попытки. Уже выполненные удаления необратимы; неподтверждённое удаление могло произойти." else "Счётчики текущей попытки. Сообщения не удалялись.")
         button("На главный экран",primary=true,fixed=true){home()}
     }
     @Suppress("DEPRECATION")

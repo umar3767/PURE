@@ -33,7 +33,7 @@ interface ScanPort {
     fun onDiscovery(progress: (Int) -> Unit) {}
     /** Descending IDs; an inclusive anchor may recur. Limit <= 100. */
     fun history(chat: ChatRef, anchor: Long, limit: Int): List<ScanMessage>
-    /** Must re-read permissions and contents, and never revoke for others. */
+    /** CLEAN must re-read permissions and contents, and never revoke for others. PREVIEW is an estimate. */
     fun remove(chat: ChatRef, message: ScanMessage, action: Action, stop: StopToken): Removal
 }
 interface ScanStore {
@@ -79,7 +79,7 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
                 event(ScanEvent("CHAT", counts, chat.title))
                 try {
                 var page = page(chat, 0L)
-                var lastUi = System.nanoTime()
+                var lastUi = 0L
                 while (page.isNotEmpty()) {
                     stop.check()
                     val last = page.last().id
@@ -101,12 +101,15 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
                                 if (action != Action.CLEAN) throw ScanFailure("PREVIEW_MUTATION")
                                 counts.copy(deleted = counts.deleted + 1)
                             }
-                            Removal.WOULD_DELETE -> counts.copy(wouldDelete = counts.wouldDelete + 1)
+                            Removal.WOULD_DELETE -> {
+                                if (action != Action.PREVIEW) throw ScanFailure("CLEAN_NOT_CONFIRMED")
+                                counts.copy(wouldDelete = counts.wouldDelete + 1)
+                            }
                             Removal.FORBIDDEN, Removal.CHANGED -> counts.copy(skipped = counts.skipped + 1)
                         }
                     }
                     val tick = System.nanoTime()
-                    if (tick-lastUi >= 200_000_000L || page.size < 100) {
+                    if (lastUi==0L || tick-lastUi >= 200_000_000L || page.size < 100) {
                         event(ScanEvent("PAGE", counts, chat.title))
                         lastUi=tick
                     }

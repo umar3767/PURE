@@ -31,13 +31,14 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
     }
     override fun chats(): List<ChatRef> {
         val ids = linkedSetOf<Long>()
+        var totalLoads=0
         for (list in listOf(TdApi.ChatListMain(), TdApi.ChatListArchive())) {
             var loads = 0
             while (true) {
                 stop.check()
                 if (++loads > 20000) throw ScanFailure("CHAT_LIMIT")
                 when(val r = request(TdApi.LoadChats(list,100),false)) {
-                    is TdApi.Ok -> { discovery(loads); continue }
+                    is TdApi.Ok -> { discovery(++totalLoads); continue }
                     is TdApi.Error -> if (r.code == 404) break else throw ScanFailure("LoadChats_TD_"+r.code)
                     else -> throw ScanFailure("CHAT_LIST")
                 }
@@ -87,7 +88,7 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
         val r=request(TdApi.GetMessage(chatId,messageId),false)
         stop.check()
         if(r is TdApi.Error && r.code==404) return null
-        if(r is TdApi.Error) throw ScanFailure("TD_"+r.code)
+        if(r is TdApi.Error) throw ScanFailure("GetMessage_TD_"+r.code)
         return r as? TdApi.Message ?: throw ScanFailure("TD_RESPONSE")
     }
     override fun remove(chat: ChatRef, message: ScanMessage, action: Action, stop: StopToken): Removal {
@@ -96,7 +97,8 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
         // Preview counts candidates, not confirmed rights; never make per-message network requests.
         if (action == Action.PREVIEW) return if(chatLocal[chat.id]==true) Removal.WOULD_DELETE else Removal.FORBIDDEN
         val current = typed<TdApi.Chat>(TdApi.GetChat(chat.id))
-        if (kind(current) != ChatKind.PRIVATE) return Removal.FORBIDDEN
+        if (current.id != chat.id) throw ScanFailure("CHAT_ID")
+        if (kind(current) != ChatKind.PRIVATE || !current.canBeDeletedOnlyForSelf) return Removal.FORBIDDEN
         val response=readMessage(chat.id,message.id) ?: return Removal.CHANGED
         val m=response
         if (m.id != message.id || m.chatId != chat.id) throw ScanFailure("MESSAGE_ID")

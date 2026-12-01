@@ -170,6 +170,21 @@ class ScanEngineTest {
         assertTrue(f.historyCalls.size<=105)
         assertTrue(f.removals.isEmpty())
     }
+    @Test fun randomHistoriesNeverDuplicateOrLoseMessages() {
+        val random=kotlin.random.Random(812)
+        repeat(40) {
+            val n=random.nextInt(1,550)
+            val f=Fake().apply {
+                pageSize=random.nextInt(2,101)
+                data[1]=(1L..n.toLong()).map { ScanMessage(it,800,0,if(it%7==0L) "bad" else "ok") }.toMutableList()
+            }
+            val result=engine(f,Memory()).run(ScanMode.FULL,Action.CLEAN,false,StopToken())
+            assertEquals(Outcome.DONE,result.outcome)
+            assertEquals(n.toLong(),result.counts.visited)
+            assertEquals(n/7L,result.counts.deleted)
+            assertEquals(f.removals.size,f.removals.distinct().size)
+        }
+    }
     @Test fun noPendingCannotSilentlyRestart() {
         assertEquals("NO_PENDING",engine(Fake(),Memory()).run(ScanMode.FULL,Action.PREVIEW,true,StopToken()).code)
     }
