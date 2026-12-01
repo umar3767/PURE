@@ -5,7 +5,7 @@ import app.pure.cleaner.filter.RussianFilter
 import java.util.concurrent.atomic.AtomicBoolean
 
 enum class ScanMode { FULL, QUICK }
-enum class Action { PREVIEW, CLEAN }
+enum class Action { PREVIEW, CLEAN, PREVIEW_PRIVATE }
 enum class Removal { DELETED, WOULD_DELETE, FORBIDDEN, CHANGED }
 enum class Outcome { DONE, STOPPED, FAILED }
 data class ChatRef(val id: Long, val title: String, val kind: ChatKind)
@@ -65,7 +65,9 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
             event(ScanEvent("LIST", counts))
             // Broadcast channels are outside the scan scope, including archive and resume.
             port.onDiscovery { n -> event(ScanEvent("DISCOVERY",counts,code=n.toString())) }
-            val chats = port.chats().filter { it.kind != ChatKind.CHANNEL }.distinctBy { it.id }
+            // Cleanup cannot mutate groups; private preview has its own checkpoint.
+            val chats = port.chats().filter { it.kind != ChatKind.CHANNEL &&
+                (action == Action.PREVIEW || it.kind == ChatKind.PRIVATE) }.distinctBy { it.id }
             var firstError: String? = null
             completed.retainAll(chats.map { it.id }.toSet())
             persist()
@@ -102,7 +104,7 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
                                 counts.copy(deleted = counts.deleted + 1)
                             }
                             Removal.WOULD_DELETE -> {
-                                if (action != Action.PREVIEW) throw ScanFailure("CLEAN_NOT_CONFIRMED")
+                                if (action == Action.CLEAN) throw ScanFailure("CLEAN_NOT_CONFIRMED")
                                 counts.copy(wouldDelete = counts.wouldDelete + 1)
                             }
                             Removal.FORBIDDEN, Removal.CHANGED -> counts.copy(skipped = counts.skipped + 1)

@@ -38,7 +38,7 @@ class ScanEngineTest {
             checked.add(chat.id to message.id)
             if(deny) return Removal.FORBIDDEN
             if(changed) return Removal.CHANGED
-            if(action == Action.PREVIEW) return Removal.WOULD_DELETE
+            if(action != Action.CLEAN) return Removal.WOULD_DELETE
             removals.add(chat.id to message.id)
             data[chat.id]?.removeAll { it.id == message.id }
             return Removal.DELETED
@@ -106,7 +106,7 @@ class ScanEngineTest {
         f.list=ChatKind.entries.filter{it!=ChatKind.PRIVATE}.mapIndexed { i,k -> ChatRef(i+1L,"",k) }
         f.list.forEach { f.data[it.id]=mutableListOf(ScanMessage(1,1,0,"bad")) }
         val r=engine(f,s).run(ScanMode.FULL,Action.CLEAN,false,StopToken())
-        assertEquals(f.list.count { it.kind != ChatKind.CHANNEL }.toLong(),r.counts.skipped); assertTrue(f.checked.isEmpty())
+        assertEquals(0L,r.counts.skipped); assertTrue(f.checked.isEmpty()); assertTrue(f.historyCalls.isEmpty())
     }
     @Test fun channelsNeverFetchHistoryInFullQuickOrResume() {
         for (action in Action.entries) {
@@ -118,8 +118,8 @@ class ScanEngineTest {
             val events=mutableListOf<ScanEvent>()
             val full=engine(f,s).run(ScanMode.FULL,action,false,StopToken()) { events.add(it) }
             assertEquals(Outcome.DONE,full.outcome)
-            assertEquals(setOf(1L,5L),f.historyCalls.toSet())
-            assertEquals(setOf(1L,5L),s.load(1,action).success!!.chats)
+            assertEquals(if(action==Action.PREVIEW) setOf(1L,5L) else setOf(1L),f.historyCalls.toSet())
+            assertEquals(if(action==Action.PREVIEW) setOf(1L,5L) else setOf(1L),s.load(1,action).success!!.chats)
             assertTrue(events.none { it.title=="channel" || it.title=="archive channel" })
             f.now=2000
             f.historyCalls.clear()
@@ -169,6 +169,27 @@ class ScanEngineTest {
         assertEquals(1000L,r.counts.matched)
         assertTrue(f.historyCalls.size<=105)
         assertTrue(f.removals.isEmpty())
+    }
+    @Test fun privatePreviewAndCleanupSkipGroupsAndHaveSeparateCheckpoints() {
+        val f=Fake().apply { seed();list=list+ChatRef(3,"group",ChatKind.SUPERGROUP)
+            data[3]=mutableListOf(ScanMessage(1,800,0,"bad")) }
+        val s=Memory()
+        val privateResult=engine(f,s).run(ScanMode.FULL,Action.PREVIEW_PRIVATE,false,StopToken())
+        assertEquals(Outcome.DONE,privateResult.outcome)
+        assertEquals(setOf(1L),f.historyCalls.toSet())
+        assertTrue(f.removals.isEmpty())
+        assertNull(s.load(1,Action.PREVIEW).success)
+        assertNull(s.load(1,Action.CLEAN).success)
+        assertEquals("FULL_REQUIRED",engine(f,s).run(ScanMode.QUICK,Action.PREVIEW,false,StopToken()).code)
+        f.historyCalls.clear()
+        val clean=engine(f,s).run(ScanMode.FULL,Action.CLEAN,false,StopToken())
+        assertEquals(Outcome.DONE,clean.outcome)
+        assertEquals(setOf(1L),f.historyCalls.toSet())
+        f.historyCalls.clear()
+        val all=engine(f,s).run(ScanMode.FULL,Action.PREVIEW,false,StopToken())
+        assertEquals(Outcome.DONE,all.outcome)
+        assertEquals(setOf(1L,3L),f.historyCalls.toSet())
+        assertEquals(1L,all.counts.skipped)
     }
     @Test fun randomHistoriesNeverDuplicateOrLoseMessages() {
         val random=kotlin.random.Random(812)

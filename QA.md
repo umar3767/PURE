@@ -67,3 +67,5 @@ Owner requests no channel scanning. Main/archive channels excluded at enumeratio
 - [ ] Device repro (exact error code if any), account-size performance and real deletion verification.
 
 RC2 adapter regression tests exercise generated TDLib request classes (not live account): cache/channel exclusion, preview no RPC, fresh rights/content, revoke=false, missing/changed message, mutation failure, read error classification and cancellation. 40 seeded randomized pagination/deletion cases and 1,000 generated Unicode strings added. CI pending.
+
+RC2: private-only preview and cleanup skip all groups before history loading; ordinary preview remains all accessible non-channel chats. Separate per-action checkpoints and regression test, partial result label, copyable non-sensitive error code. CI pending.

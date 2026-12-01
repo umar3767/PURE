@@ -15,6 +15,8 @@ import android.os.Build
 import android.text.TextUtils
 import android.view.inputmethod.InputMethodManager
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import app.pure.cleaner.ui.TerminalPresentation
 import java.text.DateFormat
 import java.util.Date
@@ -224,7 +226,13 @@ class MainActivity : Activity() {
             if(checkpoint!=null) button("02  Быстрая проверка",primary=saved.pending==null){preview(ScanMode.QUICK,false)}
             if(checkpoint==null) caption("Быстрая проверка станет доступна после успешной полной.")
             else caption("Быстрый режим ищет новые и изменённые сообщения; история может загружаться повторно.")
-            section("03 / ОЧИСТКА")
+            section("03 / ТОЛЬКО ЛИЧНЫЕ ЧАТЫ")
+            caption("Без групп и каналов. Отдельная контрольная точка; обычная полная проверка не заменяется.")
+            val privateState=info.privatePreview
+            if(privateState.pending!=null) button("Продолжить личную проверку"){preview(privateState.pending.mode,true,Action.PREVIEW_PRIVATE)}
+            button("Проверить личные чаты"){preview(ScanMode.FULL,false,Action.PREVIEW_PRIVATE)}
+            if(privateState.success!=null) button("Быстрая проверка личных"){preview(ScanMode.QUICK,false,Action.PREVIEW_PRIVATE)}
+            section("04 / ОЧИСТКА")
             caption("Тест входящего: "+if(info.proof.incoming) "OK" else "не пройден")
             caption("Тест исходящего: "+if(info.proof.outgoing) "OK" else "не пройден")
             if(info.proof.unlocked) {
@@ -235,7 +243,7 @@ class MainActivity : Activity() {
                 button("Полная очистка",primary=true){confirmClean(ScanMode.FULL,false)}
                 if(clean.success!=null) button("Быстрая очистка"){confirmClean(ScanMode.QUICK,false)}
             } else caption("Для разблокировки отправьте и получите по одному тестовому маркеру PURE_PHASE01_TEST в личном чате с другом. После каждого удаления проверьте, что друг всё ещё видит маркер, и подтвердите это.")
-            section("04 / ДИАГНОСТИКА")
+            section("05 / ДИАГНОСТИКА")
             button("Проверить права на тестовом сообщении"){b ->
                 b.isEnabled=false
                 gateway?.recentChats { chats ->
@@ -258,7 +266,11 @@ class MainActivity : Activity() {
         hideKeyboard()
         page("[ RUN ] "+TerminalPresentation.mode(mode),"SCAN")
         val currentPage=generation
-        caption((if(resume) "Возобновление" else "Новый проход")+" • "+if(action==Action.CLEAN) "Удаление только у себя" else "Без удаления")
+        caption((if(resume) "Возобновление" else "Новый проход")+" • "+when(action) {
+            Action.CLEAN -> "Только личные чаты / удаление у себя"
+            Action.PREVIEW_PRIVATE -> "Только личные чаты / без удаления"
+            Action.PREVIEW -> "Все доступные чаты кроме каналов / без удаления"
+        })
         val busy=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate=true
             indeterminateTintList=ColorStateList.valueOf(Color.WHITE)
@@ -295,16 +307,23 @@ class MainActivity : Activity() {
         if(scanStop==null) resultScreen(mode,ScanResult(Outcome.FAILED,Counts(),"SESSION"),action)
     }
     private fun resultScreen(mode:ScanMode,result:ScanResult,action:Action) {
-        page(TerminalPresentation.outcome(result.outcome),"RESULT")
+        val partial=result.code?.startsWith("PARTIAL_")==true
+        page(if(partial) "[ WARN ] Частично завершено" else TerminalPresentation.outcome(result.outcome),"RESULT")
         caption(TerminalPresentation.mode(mode)+" • "+if(action==Action.CLEAN) "Очистка" else "Без удаления")
-        if(action==Action.PREVIEW) caption("Кандидаты — предварительная оценка. Права проверяются перед каждым реальным удалением.")
+        if(action!=Action.CLEAN) caption("Кандидаты — предварительная оценка. Права проверяются перед каждым реальным удалением.")
         section("01 / ИТОГ")
         counters(result.counts,result.outcome==Outcome.FAILED)
-        if(result.outcome==Outcome.FAILED) caption("Код ошибки: "+(result.code ?: "UNKNOWN"))
+        if(result.outcome==Outcome.FAILED) {
+            val code=result.code ?: "UNKNOWN"
+            caption("Код ошибки: "+code)
+            button("Скопировать код ошибки") {
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("PURE diagnostic","PURE 1.0.1 / "+mode.name+" / "+action.name+" / "+code))
+            }
+        }
         caption(when(result.outcome) {
             Outcome.DONE -> if(action==Action.CLEAN) "Очистка завершена. Удаления подтверждены Telegram; пропущенные сообщения сохранены." else "Проверка завершена. Сообщения не удалялись."
             Outcome.STOPPED -> "Проверка остановлена. Можно продолжить с сохранённой контрольной точки."
-            Outcome.FAILED -> if(result.counts.errors>0) "Не все чаты доступны. Остальные обработаны, контрольная точка не продвинута. Можно продолжить после устранения ошибки." else "Проверка не завершена. Последняя успешная контрольная точка не изменена."
+            Outcome.FAILED -> if(partial) "Не все чаты доступны. Остальные обработаны, контрольная точка не продвинута. Можно продолжить после устранения ошибки." else "Проверка не завершена. Последняя успешная контрольная точка не изменена."
         })
         if(result.outcome!=Outcome.DONE) caption(if(action==Action.CLEAN) "Счётчики текущей попытки. Уже выполненные удаления необратимы; неподтверждённое удаление могло произойти." else "Счётчики текущей попытки. Сообщения не удалялись.")
         button("На главный экран",primary=true,fixed=true){home()}

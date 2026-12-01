@@ -95,7 +95,7 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
         stop.check()
         if (chat.kind != ChatKind.PRIVATE) return Removal.FORBIDDEN
         // Preview counts candidates, not confirmed rights; never make per-message network requests.
-        if (action == Action.PREVIEW) return if(chatLocal[chat.id]==true) Removal.WOULD_DELETE else Removal.FORBIDDEN
+        if (action != Action.CLEAN) return if(chatLocal[chat.id]==true) Removal.WOULD_DELETE else Removal.FORBIDDEN
         val current = typed<TdApi.Chat>(TdApi.GetChat(chat.id))
         if (current.id != chat.id) throw ScanFailure("CHAT_ID")
         if (kind(current) != ChatKind.PRIVATE || !current.canBeDeletedOnlyForSelf) return Removal.FORBIDDEN

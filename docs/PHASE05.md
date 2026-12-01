@@ -4,3 +4,5 @@
 - Static audit guards cover tracked secret-file extensions, hardcoded API hash pattern, message logging patterns, manifest and mutation call sites; not a comprehensive secret/history or dependency scan.
 - CI includes debug/release assembly, unit tests, lint, ELF and ZIP alignment checks. Stable release signing depends on owner-configured key and fingerprint; debug artifacts are not signed with a persistent production key.
 - Known limitations: concurrent message edits after the last re-read may race deletion; Telegram has no atomic compare-and-delete. Strict dictionary has false positives. Quick mode still visits history for edits, and skipped older messages may need full cleanup after permissions change. Device tests and two-account confirmation pending. No final production certification yet.
+
+RC2 update: cleanup skips group history entirely, and an independent private-only preview is available. Ordinary preview preserves group coverage. Preview candidate counts are estimates, not verified deletion permissions. All real deletion guards remain.

@@ -29,7 +29,7 @@ class TelegramGateway(
     @Volatile private var activeStop: StopToken? = null
     private var markerProof: MarkerProof? = null
     private data class MarkerProof(val account: Long, val outgoing: Boolean)
-    data class HomeState(val preview: Saved, val clean: Saved, val proof: SafetyProof)
+    data class HomeState(val preview: Saved, val clean: Saved, val proof: SafetyProof, val privatePreview: Saved)
     @Volatile var ready = false
         private set
     fun start() {
@@ -211,7 +211,7 @@ class TelegramGateway(
                 val account=port.accountId()
                 val secure=SecureStore(app)
                 val store=EncryptedScanStore(secure)
-                HomeState(store.load(account,Action.PREVIEW),store.load(account,Action.CLEAN),loadProof(secure,account))
+                HomeState(store.load(account,Action.PREVIEW),store.load(account,Action.CLEAN),loadProof(secure,account),store.load(account,Action.PREVIEW_PRIVATE))
             } catch (_: Exception) { null }
             activeStop = null
             scanBusy.set(false)

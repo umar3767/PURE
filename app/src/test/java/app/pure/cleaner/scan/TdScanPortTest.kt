@@ -39,6 +39,7 @@ class TdScanPortTest {
         assertEquals(listOf(10L),port.chats().map{it.id})
         val before=calls.size
         assertEquals(Removal.WOULD_DELETE,port.remove(privateChat,candidate(),Action.PREVIEW,stop))
+        assertEquals(Removal.WOULD_DELETE,port.remove(privateChat,candidate(),Action.PREVIEW_PRIVATE,stop))
         assertEquals(before,calls.size)
         assertEquals(listOf("LoadChats","GetChats","LoadChats","GetChats"),calls)
         try {

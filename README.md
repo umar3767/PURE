@@ -22,3 +22,5 @@ Real cleanup is gated by two exact marker deletions on the current account: inco
 RC2: cached chat discovery, preview candidates without per-message permission RPC, fresh permission/content checks retained for every deletion. Inaccessible history is reported and other chats continue; partial scan does not advance the success checkpoint. Read timeout 25 seconds; mutation timeout remains 60 seconds. Quick still visits history for old edits. Actual speed depends on Telegram/network and chat size.
 
 RC2 includes adapter contract tests using synthetic TDLib responses and deterministic random history/Unicode tests. These do not certify live Telegram behavior.
+
+RC2 adds a private-only preview with independent checkpoint. Actual cleanup now requests only private-chat history; ordinary preview still covers groups. Partial scans clearly labeled; diagnostic copy contains only build, mode, action and error code.
