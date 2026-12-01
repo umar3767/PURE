@@ -12,7 +12,8 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
     private var historyRetry: (String)->Unit = {}
     override fun onHistoryRetry(progress: (String)->Unit) { historyRetry=progress }
     override fun onDiscovery(progress: (Int)->Unit) { discovery=progress }
-    private val chatLocal = mutableMapOf<Long,Boolean>()
+    private var cleanKinds: Set<ChatKind> = emptySet()
+    fun authorizeCleanup(kinds:Set<ChatKind>) { cleanKinds=kinds.intersect(DeletePolicy.supportedKinds) }
     private fun read(q: TdApi.Function<*>): TdApi.Object {
         stop.check()
         val r = request(q, false)
@@ -53,7 +54,6 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
             stop.check()
             val c = cachedChat(id) ?: typed<TdApi.Chat>(TdApi.GetChat(id))
             if(c.id!=id) throw ScanFailure("CHAT_ID")
-            chatLocal[id]=c.canBeDeletedOnlyForSelf
             val type = kind(c)
             if (type == ChatKind.CHANNEL) null else ChatRef(c.id,c.title,type)
         }
@@ -109,12 +109,13 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
     }
     override fun remove(chat: ChatRef, message: ScanMessage, action: Action, stop: StopToken): Removal {
         stop.check()
-        if (chat.kind != ChatKind.PRIVATE) return Removal.FORBIDDEN
+        if (chat.kind !in DeletePolicy.supportedKinds) return Removal.FORBIDDEN
         // Preview counts candidates, not confirmed rights; never make per-message network requests.
-        if (action != Action.CLEAN) return if(chatLocal[chat.id]==true) Removal.WOULD_DELETE else Removal.FORBIDDEN
+        if (action != Action.CLEAN_ALL) return Removal.WOULD_DELETE
+        if (chat.kind !in cleanKinds) return Removal.FORBIDDEN
         val current = typed<TdApi.Chat>(TdApi.GetChat(chat.id))
         if (current.id != chat.id) throw ScanFailure("CHAT_ID")
-        if (kind(current) != ChatKind.PRIVATE || !current.canBeDeletedOnlyForSelf) return Removal.FORBIDDEN
+        if (kind(current) != chat.kind || kind(current) !in cleanKinds) return Removal.FORBIDDEN
         val response=readMessage(chat.id,message.id) ?: return Removal.CHANGED
         val m=response
         if (m.id != message.id || m.chatId != chat.id) throw ScanFailure("MESSAGE_ID")
@@ -125,11 +126,11 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
         if(properties is TdApi.Error && properties.code in listOf(400,403,404)) return Removal.FORBIDDEN
         if(properties is TdApi.Error) throw ScanFailure("PROPERTIES_TD_"+properties.code)
         val props = properties as? TdApi.MessageProperties ?: throw ScanFailure("PROPERTIES_RESPONSE")
-        if (!DeletePolicy.permits(kind(current),props.canBeDeletedOnlyForSelf,current.canBeDeletedOnlyForSelf))
+        if (!DeletePolicy.permits(kind(current),props.canBeDeletedForAllUsers))
             return Removal.FORBIDDEN
         stop.check()
         // A mutation is never retried after a timeout or uncertain response.
-        val result = request(TdApi.DeleteMessages(chat.id,longArrayOf(message.id),false),true)
+        val result = request(TdApi.DeleteMessages(chat.id,longArrayOf(message.id),true),true)
         if (result !is TdApi.Ok) throw ScanFailure("DELETE_UNCONFIRMED")
         return Removal.DELETED
     }

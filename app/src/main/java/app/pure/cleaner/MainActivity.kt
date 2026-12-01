@@ -79,14 +79,14 @@ class MainActivity : Activity() {
         val header = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         val logo = textView("PURE_",28,Color.WHITE,true)
         header.addView(logo, LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(textView("v1.0.2 / "+section,11,muted))
+        header.addView(textView("v1.1.0 / "+section,11,muted))
         shell.addView(header,params(bottom=12))
         shell.addView(View(this).apply { setBackgroundColor(Color.WHITE) },LinearLayout.LayoutParams(-1,dp(1)))
         root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0,dp(18),0,dp(18)) }
         shell.addView(ScrollView(this).apply { isFillViewport=false; addView(root) },LinearLayout.LayoutParams(-1,0,1f))
         footer=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         shell.addView(footer,params())
-        val foot=textView("LOCAL / TDLib  •  PRIVATE",10,muted)
+        val foot=textView("LOCAL / TDLib  •  REVOKE ALL",10,muted)
         foot.gravity=Gravity.CENTER_HORIZONTAL
         shell.addView(foot,params(top=10))
         setContentView(shell)
@@ -201,7 +201,7 @@ class MainActivity : Activity() {
     private fun home() {
         page("[ ONLINE ] Аккаунт подключён","HOME")
         status.accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
-        caption("Локальная проверка Telegram. Каналы исключены. Удаление только в личных чатах после теста безопасности.")
+        caption("Локальная проверка Telegram. Каналы исключены. Очистка удаляет сообщения ДЛЯ ВСЕХ в проверенных типах чатов.")
         section("01 / ПОСЛЕДНЯЯ ПРОВЕРКА")
         val last=label("Загрузка контрольной точки…",14)
         section("02 / ДЕЙСТВИЯ")
@@ -232,42 +232,59 @@ class MainActivity : Activity() {
             if(privateState.pending!=null) button("Продолжить личную проверку"){preview(privateState.pending.mode,true,Action.PREVIEW_PRIVATE)}
             button("Проверить личные чаты"){preview(ScanMode.FULL,false,Action.PREVIEW_PRIVATE)}
             if(privateState.success!=null) button("Быстрая проверка личных"){preview(ScanMode.QUICK,false,Action.PREVIEW_PRIVATE)}
-            section("04 / ОЧИСТКА")
+            section("04 / УДАЛЕНИЕ ДЛЯ ВСЕХ")
             caption("Тест входящего: "+if(info.proof.incoming) "OK" else "не пройден")
             caption("Тест исходящего: "+if(info.proof.outgoing) "OK" else "не пройден")
+            caption("Обычные группы: "+if(info.proof.basicGroup) "OK" else "не проверены")
+            caption("Супергруппы: "+if(info.proof.supergroup) "OK" else "не проверены")
+            val scope=info.proof.kinds.joinToString(", ") { when(it) {
+                ChatKind.PRIVATE -> "личные чаты"
+                ChatKind.BASIC_GROUP -> "обычные группы"
+                ChatKind.SUPERGROUP -> "супергруппы"
+                else -> ""
+            } }
+            caption("Проверенные типы: "+scope.ifBlank { "нет" })
             if(info.proof.unlocked) {
                 val clean=info.clean
                 caption(if(clean.success==null) "Первая очистка ещё не завершена" else
                     "Последняя очистка: "+DateFormat.getDateTimeInstance().format(Date(clean.success.time*1000)))
-                if(clean.pending!=null) button("Продолжить очистку"){confirmClean(clean.pending.mode,true)}
-                button("Полная очистка",primary=true){confirmClean(ScanMode.FULL,false)}
-                if(clean.success!=null) button("Быстрая очистка"){confirmClean(ScanMode.QUICK,false)}
-            } else caption("Для разблокировки отправьте и получите по одному тестовому маркеру PURE_PHASE01_TEST в личном чате с другом. После каждого удаления проверьте, что друг всё ещё видит маркер, и подтвердите это.")
+                if(clean.pending!=null) button("Продолжить очистку"){confirmClean(clean.pending.mode,true,scope)}
+                button("Полная очистка",primary=true){confirmClean(ScanMode.FULL,false,scope)}
+                if(clean.success!=null) button("Быстрая очистка"){confirmClean(ScanMode.QUICK,false,scope)}
+            }
+            caption("Для проверки личных чатов удалите входящий и исходящий PURE_REVOKE_TEST. Для каждой категории групп удалите один такой маркер в отдельной тестовой группе. Второй участник должен подтвердить, что маркер исчез. Непроверенные типы не очищаются.")
             section("05 / ДИАГНОСТИКА")
             button("Проверить права на тестовом сообщении"){b ->
                 b.isEnabled=false
                 gateway?.recentChats { chats ->
                     if(currentPage!=generation) return@recentChats
                     b.isEnabled=true
-                    val eligible=chats.filter { it.type is TdApi.ChatTypePrivate && it.lastMessage!=null }
-                    if(eligible.isEmpty()){status.text="Нет доступных личных чатов";return@recentChats}
+                    val eligible=chats.filter { c ->
+                        val supported=when(val t=c.type) {
+                            is TdApi.ChatTypePrivate,is TdApi.ChatTypeBasicGroup -> true
+                            is TdApi.ChatTypeSupergroup -> !t.isChannel
+                            else -> false
+                        }
+                        supported && (c.lastMessage?.content as? TdApi.MessageText)?.text?.text=="PURE_REVOKE_TEST"
+                    }
+                    if(eligible.isEmpty()){status.text="Нет чатов с последним сообщением PURE_REVOKE_TEST";return@recentChats}
                     AlertDialog.Builder(this).setTitle("Выберите тестовый чат")
                         .setItems(eligible.map { it.title }.toTypedArray()){_,i->inspect(eligible[i])}.show()
                 }
             }
         }
     }
-    private fun confirmClean(mode:ScanMode,resume:Boolean) {
-        AlertDialog.Builder(this).setTitle("Удаление только у себя")
-            .setMessage("Будут необратимо удалены целые сообщения в личных чатах. Строгий фильтр может ошибаться. Каналы исключены, группы не очищаются. Продолжить?")
-            .setNegativeButton("Отмена",null).setPositiveButton("Удалить у себя"){_,_->preview(mode,resume,Action.CLEAN)}.show()
+    private fun confirmClean(mode:ScanMode,resume:Boolean,scope:String) {
+        AlertDialog.Builder(this).setTitle("Необратимое удаление ДЛЯ ВСЕХ")
+            .setMessage("Область: $scope. Сообщения исчезнут также у других участников, включая входящие сообщения при наличии прав. Строгий фильтр может ошибаться. Каналы исключены. Сначала рекомендуется проверка без удаления. Продолжить?")
+            .setNegativeButton("Отмена",null).setPositiveButton("Удалить для всех"){_,_->preview(mode,resume,Action.CLEAN_ALL)}.show()
     }
     private fun preview(mode:ScanMode,resume:Boolean,action:Action=Action.PREVIEW) {
         hideKeyboard()
         page("[ RUN ] "+TerminalPresentation.mode(mode),"SCAN")
         val currentPage=generation
         caption((if(resume) "Возобновление" else "Новый проход")+" • "+when(action) {
-            Action.CLEAN -> "Только личные чаты / удаление у себя"
+            Action.CLEAN_ALL -> "Проверенные типы чатов / удаление ДЛЯ ВСЕХ"
             Action.PREVIEW_PRIVATE -> "Только личные чаты / без удаления"
             Action.PREVIEW -> "Все доступные чаты кроме каналов / без удаления"
         })
@@ -310,8 +327,8 @@ class MainActivity : Activity() {
     private fun resultScreen(mode:ScanMode,result:ScanResult,action:Action) {
         val partial=result.code?.startsWith("PARTIAL_")==true
         page(if(partial) "[ WARN ] Частично завершено" else TerminalPresentation.outcome(result.outcome),"RESULT")
-        caption(TerminalPresentation.mode(mode)+" • "+if(action==Action.CLEAN) "Очистка" else "Без удаления")
-        if(action!=Action.CLEAN) caption("Кандидаты — предварительная оценка. Права проверяются перед каждым реальным удалением.")
+        caption(TerminalPresentation.mode(mode)+" • "+if(action==Action.CLEAN_ALL) "Очистка" else "Без удаления")
+        if(action!=Action.CLEAN_ALL) caption("Кандидаты — предварительная оценка. Права проверяются перед каждым реальным удалением.")
         section("01 / ИТОГ")
         counters(result.counts,result.outcome==Outcome.FAILED)
         if(result.outcome==Outcome.FAILED) {
@@ -319,15 +336,15 @@ class MainActivity : Activity() {
             caption("Код ошибки: "+code)
             if(code.contains("TIMEOUT") || code=="HISTORY_NETWORK_STALLED") caption("Telegram не ответил вовремя. Проверьте сеть и продолжите проверку; недоступная история не считается проверенной.")
             button("Скопировать код ошибки") {
-                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("PURE diagnostic","PURE 1.0.2 / "+mode.name+" / "+action.name+" / "+code))
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("PURE diagnostic","PURE 1.1.0 / "+mode.name+" / "+action.name+" / "+code))
             }
         }
         caption(when(result.outcome) {
-            Outcome.DONE -> if(action==Action.CLEAN) "Очистка завершена. Удаления подтверждены Telegram; пропущенные сообщения сохранены." else "Проверка завершена. Сообщения не удалялись."
+            Outcome.DONE -> if(action==Action.CLEAN_ALL) "Очистка завершена. Telegram подтвердил удаления для всех; пропущенные сообщения сохранены." else "Проверка завершена. Сообщения не удалялись."
             Outcome.STOPPED -> "Проверка остановлена. Можно продолжить с сохранённой контрольной точки."
             Outcome.FAILED -> if(partial) "Не все чаты доступны. Остальные обработаны, контрольная точка не продвинута. Можно продолжить после устранения ошибки." else "Проверка не завершена. Последняя успешная контрольная точка не изменена."
         })
-        if(result.outcome!=Outcome.DONE) caption(if(action==Action.CLEAN) "Счётчики текущей попытки. Уже выполненные удаления необратимы; неподтверждённое удаление могло произойти." else "Счётчики текущей попытки. Сообщения не удалялись.")
+        if(result.outcome!=Outcome.DONE) caption(if(action==Action.CLEAN_ALL) "Счётчики текущей попытки. Уже выполненные удаления необратимы; неподтверждённое удаление могло произойти." else "Счётчики текущей попытки. Сообщения не удалялись.")
         button("На главный экран",primary=true,fixed=true){home()}
     }
     @Suppress("DEPRECATION")
@@ -347,17 +364,17 @@ class MainActivity : Activity() {
         gateway?.audit(chat.id, msg.id) { description, allowed ->
             if (g != generation) return@audit
             status.text = description
-            if (allowed && chat.type is TdApi.ChatTypePrivate &&
-                (msg.content as? TdApi.MessageText)?.text?.text == "PURE_PHASE01_TEST") {
+            if (allowed &&
+                (msg.content as? TdApi.MessageText)?.text?.text == "PURE_REVOKE_TEST") {
                 button("Удалить только тестовый маркер") { b ->
-                    AlertDialog.Builder(this).setTitle("Только тестовый аккаунт")
-                        .setMessage("Убедитесь, что второй аккаунт видит PURE_PHASE01_TEST. Удаление необратимо. Продолжить?")
-                        .setNegativeButton("Отмена", null).setPositiveButton("Удалить у себя") { _, _ ->
+                    AlertDialog.Builder(this).setTitle("Только тестовое сообщение")
+                        .setMessage("Убедитесь, что это отдельный тестовый чат и второй участник согласен. PURE_REVOKE_TEST будет удалён у всех. Продолжить?")
+                        .setNegativeButton("Отмена", null).setPositiveButton("Удалить для всех") { _, _ ->
                             b.isEnabled = false
                             gateway?.deleteTestMarker(chat.id,msg.id) { description,success ->
                                 if(g==generation) {
                                     status.text=description
-                                    if(success) button("Друг всё ещё видит маркер") { confirm ->
+                                    if(success) button("Маркер исчез у второго участника") { confirm ->
                                         confirm.isEnabled=false
                                         gateway?.confirmMarker { ok ->
                                             if(g==generation) {

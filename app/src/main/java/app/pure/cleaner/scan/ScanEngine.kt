@@ -1,11 +1,12 @@
 package app.pure.cleaner.scan
 
 import app.pure.cleaner.ChatKind
+import app.pure.cleaner.DeletePolicy
 import app.pure.cleaner.filter.RussianFilter
 import java.util.concurrent.atomic.AtomicBoolean
 
 enum class ScanMode { FULL, QUICK }
-enum class Action { PREVIEW, CLEAN, PREVIEW_PRIVATE }
+enum class Action { PREVIEW, CLEAN_ALL, PREVIEW_PRIVATE }
 enum class Removal { DELETED, WOULD_DELETE, FORBIDDEN, CHANGED }
 enum class Outcome { DONE, STOPPED, FAILED }
 data class ChatRef(val id: Long, val title: String, val kind: ChatKind)
@@ -34,7 +35,7 @@ interface ScanPort {
     fun onHistoryRetry(progress: (String) -> Unit) {}
     /** Descending IDs; an inclusive anchor may recur. Limit <= 100. */
     fun history(chat: ChatRef, anchor: Long, limit: Int): List<ScanMessage>
-    /** CLEAN must re-read permissions and contents, and never revoke for others. PREVIEW is an estimate. */
+    /** CLEAN_ALL must re-read permissions and contents, and only revoke with explicit permission. PREVIEW is an estimate. */
     fun remove(chat: ChatRef, message: ScanMessage, action: Action, stop: StopToken): Removal
 }
 interface ScanStore {
@@ -42,6 +43,7 @@ interface ScanStore {
     fun save(account: Long, action: Action, state: Saved)
 }
 class ScanEngine(private val port: ScanPort, private val store: ScanStore,
+    private val cleanKinds: Set<ChatKind> = DeletePolicy.supportedKinds,
     private val reject: (String) -> Boolean = { RussianFilter.inspect(it).reject }) {
     fun run(mode: ScanMode, action: Action, resume: Boolean, stop: StopToken,
         event: (ScanEvent) -> Unit = {}): ScanResult {
@@ -50,6 +52,7 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
             stop.check()
             val account = port.accountId()
             if (account <= 0) throw ScanFailure("ACCOUNT")
+            if(action==Action.CLEAN_ALL && cleanKinds.intersect(DeletePolicy.supportedKinds).isEmpty()) throw ScanFailure("SAFETY_TEST_REQUIRED")
             val saved = store.load(account, action)
             val now = port.serverTime()
             if (now <= 0 || now < (saved.success?.time ?: 0)) throw ScanFailure("CLOCK")
@@ -66,9 +69,12 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
             event(ScanEvent("LIST", counts))
             // Broadcast channels are outside the scan scope, including archive and resume.
             port.onDiscovery { n -> event(ScanEvent("DISCOVERY",counts,code=n.toString())) }
-            // Cleanup cannot mutate groups; private preview has its own checkpoint.
-            val chats = port.chats().filter { it.kind != ChatKind.CHANNEL &&
-                (action == Action.PREVIEW || it.kind == ChatKind.PRIVATE) }.distinctBy { it.id }
+            // Only verified supported types enter cleanup.
+            val chats = port.chats().filter { chat -> when(action) {
+                Action.PREVIEW -> chat.kind != ChatKind.CHANNEL
+                Action.PREVIEW_PRIVATE -> chat.kind == ChatKind.PRIVATE
+                Action.CLEAN_ALL -> chat.kind in cleanKinds && chat.kind in DeletePolicy.supportedKinds
+            } }.distinctBy { it.id }
             var firstError: String? = null
             var consecutiveTimeouts=0
             completed.retainAll(chats.map { it.id }.toSet())
@@ -89,7 +95,7 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
                     stop.check()
                     val last = page.last().id
                     // Fetch the next page BEFORE deleting a possible pagination anchor.
-                    val next = if (action == Action.CLEAN) older(chat, last, stop) else null
+                    val next = if (action == Action.CLEAN_ALL) older(chat, last, stop) else null
                     for (message in page) {
                         stop.check()
                         counts = counts.copy(visited = counts.visited + 1)
@@ -98,16 +104,15 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
                         counts = counts.copy(checked = counts.checked + 1)
                         if (!reject(value)) continue
                         counts = counts.copy(matched = counts.matched + 1)
-                        // Private chats only: basic-group destructive behavior has not yet been device-tested.
-                        val removal = if (chat.kind != ChatKind.PRIVATE) Removal.FORBIDDEN
+                        val removal = if (chat.kind !in DeletePolicy.supportedKinds) Removal.FORBIDDEN
                             else port.remove(chat, message, action, stop)
                         counts = when (removal) {
                             Removal.DELETED -> {
-                                if (action != Action.CLEAN) throw ScanFailure("PREVIEW_MUTATION")
+                                if (action != Action.CLEAN_ALL) throw ScanFailure("PREVIEW_MUTATION")
                                 counts.copy(deleted = counts.deleted + 1)
                             }
                             Removal.WOULD_DELETE -> {
-                                if (action == Action.CLEAN) throw ScanFailure("CLEAN_NOT_CONFIRMED")
+                                if (action == Action.CLEAN_ALL) throw ScanFailure("CLEAN_NOT_CONFIRMED")
                                 counts.copy(wouldDelete = counts.wouldDelete + 1)
                             }
                             Removal.FORBIDDEN, Removal.CHANGED -> counts.copy(skipped = counts.skipped + 1)

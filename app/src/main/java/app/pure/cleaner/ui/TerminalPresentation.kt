@@ -26,7 +26,7 @@ object TerminalPresentation {
         "Просмотрено" to c.visited,
         "Проверено фильтром" to c.checked,
         "Найдено" to c.matched,
-        "Кандидаты (личные)" to c.wouldDelete,
+        "Кандидаты (оценка)" to c.wouldDelete,
         "Удалено" to c.deleted,
         "Пропущено" to c.skipped,
         "Ошибки" to (c.errors.toLong()+if(failed && c.errors==0) 1L else 0L)
