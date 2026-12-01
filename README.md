@@ -24,3 +24,5 @@ RC2: cached chat discovery, preview candidates without per-message permission RP
 RC2 includes adapter contract tests using synthetic TDLib responses and deterministic random history/Unicode tests. These do not certify live Telegram behavior.
 
 RC2 adds a private-only preview with independent checkpoint. Actual cleanup now requests only private-chat history; ordinary preview still covers groups. Partial scans clearly labeled; diagnostic copy contains only build, mode, action and error code.
+
+RC3 handles the reported GetChatHistory_TIMEOUT: retry same cursor once with a smaller page (up to 32); unresolved history is not marked checked, other chats continue. Three consecutive timed-out chats stop the scan to avoid account-wide prolonged stalls. Resume after restoring connectivity. No change to deletion safeguards.

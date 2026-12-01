@@ -31,6 +31,7 @@ interface ScanPort {
     fun serverTime(): Long
     fun chats(): List<ChatRef>
     fun onDiscovery(progress: (Int) -> Unit) {}
+    fun onHistoryRetry(progress: (String) -> Unit) {}
     /** Descending IDs; an inclusive anchor may recur. Limit <= 100. */
     fun history(chat: ChatRef, anchor: Long, limit: Int): List<ScanMessage>
     /** CLEAN must re-read permissions and contents, and never revoke for others. PREVIEW is an estimate. */
@@ -69,6 +70,7 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
             val chats = port.chats().filter { it.kind != ChatKind.CHANNEL &&
                 (action == Action.PREVIEW || it.kind == ChatKind.PRIVATE) }.distinctBy { it.id }
             var firstError: String? = null
+            var consecutiveTimeouts=0
             completed.retainAll(chats.map { it.id }.toSet())
             persist()
             for (chat in chats) {
@@ -79,6 +81,7 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
                     else -> 0
                 }
                 event(ScanEvent("CHAT", counts, chat.title))
+                port.onHistoryRetry { code -> event(ScanEvent("HISTORY_RETRY",counts,chat.title,code)) }
                 try {
                 var page = page(chat, 0L)
                 var lastUi = 0L
@@ -120,6 +123,7 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
                 completed.add(chat.id)
                 counts = counts.copy(chats = counts.chats + 1)
                 persist()
+                consecutiveTimeouts=0
                 event(ScanEvent("CHAT_DONE", counts, chat.title))
                 } catch (e: ChatUnavailable) {
                     completed.remove(chat.id)
@@ -127,6 +131,9 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
                     if(firstError==null) firstError=e.code
                     persist()
                     event(ScanEvent("CHAT_ERROR",counts,chat.title,e.code))
+                    consecutiveTimeouts=if(e.code=="GetChatHistory_TIMEOUT") consecutiveTimeouts+1 else 0
+                    // Avoid waiting indefinitely across the whole account during a sustained outage.
+                    if(consecutiveTimeouts>=3) return ScanResult(Outcome.FAILED,counts,"HISTORY_NETWORK_STALLED")
                 }
             }
             stop.check()

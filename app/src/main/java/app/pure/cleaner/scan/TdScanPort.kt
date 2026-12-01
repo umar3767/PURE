@@ -9,6 +9,8 @@ import org.drinkless.tdlib.TdApi
 class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Object, private val stop: StopToken,
     private val cachedChat: (Long)->TdApi.Chat? = { null }): ScanPort {
     private var discovery: (Int)->Unit = {}
+    private var historyRetry: (String)->Unit = {}
+    override fun onHistoryRetry(progress: (String)->Unit) { historyRetry=progress }
     override fun onDiscovery(progress: (Int)->Unit) { discovery=progress }
     private val chatLocal = mutableMapOf<Long,Boolean>()
     private fun read(q: TdApi.Function<*>): TdApi.Object {
@@ -71,7 +73,21 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
         // Defensive guard: even a caller bypassing ScanEngine must not load channel history.
         if (chat.kind == ChatKind.CHANNEL) throw ScanFailure("CHANNEL_EXCLUDED")
         stop.check()
-        val result=request(TdApi.GetChatHistory(chat.id,anchor,0,limit,false),false)
+        val result=try {
+            request(TdApi.GetChatHistory(chat.id,anchor,0,limit,false),false)
+        } catch(e:ScanFailure) {
+            if(e.code!="GetChatHistory_TIMEOUT") throw e
+            stop.check()
+            historyRetry("GetChatHistory_TIMEOUT")
+            stop.check()
+            // Retry the SAME anchor, smaller batch. Do not turn timeouts into empty history.
+            try {
+                request(TdApi.GetChatHistory(chat.id,anchor,0,minOf(limit,32),false),false)
+            } catch(second:ScanFailure) {
+                if(second.code=="GetChatHistory_TIMEOUT") throw ChatUnavailable("GetChatHistory_TIMEOUT")
+                throw second
+            }
+        }
         stop.check()
         if(result is TdApi.Error) {
             if(result.code in listOf(400,403,404)) throw ChatUnavailable("HISTORY_TD_"+result.code)

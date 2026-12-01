@@ -69,3 +69,7 @@ Owner requests no channel scanning. Main/archive channels excluded at enumeratio
 RC2 adapter regression tests exercise generated TDLib request classes (not live account): cache/channel exclusion, preview no RPC, fresh rights/content, revoke=false, missing/changed message, mutation failure, read error classification and cancellation. 40 seeded randomized pagination/deletion cases and 1,000 generated Unicode strings added. CI pending.
 
 RC2: private-only preview and cleanup skip all groups before history loading; ordinary preview remains all accessible non-channel chats. Separate per-action checkpoints and regression test, partial result label, copyable non-sensitive error code. CI pending.
+
+- [x] RC2 CI 46580762277 passed (build, tests, lint, audit, alignment). Owner reproduced FULL/PREVIEW/GetChatHistory_TIMEOUT on device.
+## RC3 timeout regression
+- [ ] Same-anchor smaller-page retry, two timeouts -> isolated chat failure, cancellation during retry, non-history errors propagate, partial checkpoint/resume and sustained outage circuit breaker tests. Live network verification pending.

@@ -119,6 +119,51 @@ class TdScanPortTest {
             catch(e:ScanFailure) { assertTrue(code in listOf(429,500)); assertEquals("HISTORY_TD_"+code,e.code) }
         }
     }
+    @Test fun historyTimeoutRetriesSameAnchorWithSmallerPage() {
+        val stop=StopToken()
+        val limits=mutableListOf<Int>()
+        val retries=mutableListOf<String>()
+        val port=TdScanPort({q,m ->
+            assertFalse(m)
+            val h=q as TdApi.GetChatHistory
+            assertEquals(10L,h.chatId)
+            assertEquals(101L,h.fromMessageId)
+            assertFalse(h.onlyLocal)
+            limits.add(h.limit)
+            if(limits.size==1) throw ScanFailure("GetChatHistory_TIMEOUT")
+            TdApi.Messages().apply { messages=arrayOf(message());totalCount=1 }
+        },stop)
+        port.onHistoryRetry { retries.add(it) }
+        assertEquals(101L,port.history(privateChat,101,100).single().id)
+        assertEquals(listOf(100,32),limits)
+        assertEquals(listOf("GetChatHistory_TIMEOUT"),retries)
+    }
+    @Test fun twoHistoryTimeoutsAreAnUnavailableChatNotEndOfHistory() {
+        var calls=0
+        val port=TdScanPort({_,mutation ->
+            assertFalse(mutation);calls++
+            throw ScanFailure("GetChatHistory_TIMEOUT")
+        },StopToken())
+        try { port.history(privateChat,0,100);fail("Timeout must not become empty history") }
+        catch(e:ChatUnavailable) { assertEquals("GetChatHistory_TIMEOUT",e.code) }
+        assertEquals(2,calls)
+    }
+    @Test fun stopDuringHistoryRetryPreventsSecondRequest() {
+        val stop=StopToken()
+        var calls=0
+        val port=TdScanPort({_,_ ->
+            calls++;throw ScanFailure("GetChatHistory_TIMEOUT")
+        },stop)
+        port.onHistoryRetry { stop.cancel() }
+        try { port.history(privateChat,0,100);fail("Stop must be respected") }
+        catch(_:ScanStopped) {}
+        assertEquals(1,calls)
+    }
+    @Test fun nonHistoryTimeoutIsNotSwallowed() {
+        val port=TdScanPort({_,_ -> throw ScanFailure("SESSION") },StopToken())
+        try { port.history(privateChat,0,100);fail("Session failure must propagate") }
+        catch(e:ScanFailure) { assertEquals("SESSION",e.code) }
+    }
     @Test fun cancellationBeforeMutationStopsDeletion() {
         val stop=StopToken()
         val port=TdScanPort({q,m ->

@@ -15,6 +15,7 @@ class ScanEngineTest {
         var now = 1000L
         var fail = false
         var inaccessible = setOf<Long>()
+        var timedOut = setOf<Long>()
         var pageSize = 2
         var deny = false
         var changed = false
@@ -31,6 +32,7 @@ class ScanEngineTest {
             check(chat.kind != ChatKind.CHANNEL) { "Channel history must never be requested" }
             if(fail) throw ScanFailure("OFFLINE")
             if(chat.id in inaccessible) throw ChatUnavailable("HISTORY_TD_403")
+            if(chat.id in timedOut) throw ChatUnavailable("GetChatHistory_TIMEOUT")
             return data[chat.id].orEmpty().filter { anchor == 0L || it.id <= anchor }.sortedByDescending { it.id }.take(pageSize)
         }
         override fun remove(chat: ChatRef, message: ScanMessage, action: Action, stop: StopToken): Removal {
@@ -141,6 +143,35 @@ class ScanEngineTest {
         assertEquals(Counts(),r.counts)
         assertTrue(f.historyCalls.isEmpty())
         assertTrue(s.load(1,Action.PREVIEW).success!!.chats.isEmpty())
+    }
+    @Test fun historyTimeoutDoesNotAbortOtherChatsAndCanResume() {
+        val f=Fake().apply {
+            seed(); list=list+ChatRef(3,"later",ChatKind.PRIVATE)
+            data[3]=mutableListOf(ScanMessage(1,900,0,"bad"))
+            timedOut=setOf(1L)
+        }
+        val s=Memory()
+        val r=engine(f,s).run(ScanMode.FULL,Action.PREVIEW,false,StopToken())
+        assertEquals("PARTIAL_GetChatHistory_TIMEOUT",r.code)
+        assertEquals(1,r.counts.errors)
+        assertEquals(1L,r.counts.wouldDelete)
+        assertNull(s.load(1,Action.PREVIEW).success)
+        assertEquals(setOf(3L),s.load(1,Action.PREVIEW).pending!!.finishedChats)
+        f.timedOut=emptySet()
+        assertEquals(Outcome.DONE,engine(f,s).run(ScanMode.FULL,Action.PREVIEW,true,StopToken()).outcome)
+    }
+    @Test fun consecutiveTimeoutsStopNetworkStallWithoutSuccess() {
+        val f=Fake().apply {
+            list=(1L..5L).map { ChatRef(it,"synthetic",ChatKind.PRIVATE) }
+            timedOut=setOf(1L,2L,3L,4L)
+        }
+        val s=Memory()
+        val r=engine(f,s).run(ScanMode.FULL,Action.PREVIEW,false,StopToken())
+        assertEquals("HISTORY_NETWORK_STALLED",r.code)
+        assertEquals(3,r.counts.errors)
+        assertEquals(listOf(1L,2L,3L),f.historyCalls)
+        assertNull(s.load(1,Action.PREVIEW).success)
+        assertNotNull(s.load(1,Action.PREVIEW).pending)
     }
     @Test fun inaccessibleChatDoesNotAbortOthersOrAdvanceWatermark() {
         val f=Fake().apply { seed(); list=list+ChatRef(3,"later",ChatKind.PRIVATE)

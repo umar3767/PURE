@@ -79,7 +79,7 @@ class MainActivity : Activity() {
         val header = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         val logo = textView("PURE_",28,Color.WHITE,true)
         header.addView(logo, LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(textView("v1.0.1 / "+section,11,muted))
+        header.addView(textView("v1.0.2 / "+section,11,muted))
         shell.addView(header,params(bottom=12))
         shell.addView(View(this).apply { setBackgroundColor(Color.WHITE) },LinearLayout.LayoutParams(-1,dp(1)))
         root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0,dp(18),0,dp(18)) }
@@ -297,6 +297,7 @@ class MainActivity : Activity() {
                 updateCounters(panel,event.counts)
                 if(event.operation=="DISCOVERY") chat.text="Загрузка списка • пакет "+event.code
                 if(event.operation=="CHAT_ERROR") append("[ WARN ] "+(event.code ?: "CHAT"))
+                if(event.operation=="HISTORY_RETRY") append("[ RETRY ] Медленный ответ Telegram; меньшая страница")
                 if(event.title!=null) chat.text=event.title.replace(Regex("[\\p{Cc}\\p{Cf}]")," ").take(160)
                 TerminalPresentation.event(event.operation)?.let { append(it) }
             }
@@ -316,8 +317,9 @@ class MainActivity : Activity() {
         if(result.outcome==Outcome.FAILED) {
             val code=result.code ?: "UNKNOWN"
             caption("Код ошибки: "+code)
+            if(code.contains("TIMEOUT") || code=="HISTORY_NETWORK_STALLED") caption("Telegram не ответил вовремя. Проверьте сеть и продолжите проверку; недоступная история не считается проверенной.")
             button("Скопировать код ошибки") {
-                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("PURE diagnostic","PURE 1.0.1 / "+mode.name+" / "+action.name+" / "+code))
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("PURE diagnostic","PURE 1.0.2 / "+mode.name+" / "+action.name+" / "+code))
             }
         }
         caption(when(result.outcome) {

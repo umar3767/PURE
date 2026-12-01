@@ -61,7 +61,7 @@ class TelegramGateway(
                     systemLanguageCode = "ru"
                     deviceModel = Build.MODEL
                     systemVersion = Build.VERSION.RELEASE
-                    applicationVersion = "1.0.1"
+                    applicationVersion = "1.0.2"
                 }
                 send(p) { if (it is TdApi.Error) onError("Параметры TDLib: код ${it.code}") }
             } catch (_: Exception) { onError("Ошибка локального хранилища") }
@@ -180,7 +180,12 @@ class TelegramGateway(
             val response = AtomicReference<TdApi.Object>()
             val latch = CountDownLatch(1)
             client.send(query) { obj -> response.set(obj); latch.countDown() }
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(if (mutation) 60 else 25)
+            val timeoutSeconds = when {
+                mutation -> 60L
+                query is TdApi.GetChatHistory && query.limit <= 32 -> 40L
+                else -> 25L
+            }
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds)
             while (!latch.await(200, TimeUnit.MILLISECONDS)) {
                 // Wait for a mutation's acknowledgement even when Stop was pressed.
                 if (!mutation) stop.check()
