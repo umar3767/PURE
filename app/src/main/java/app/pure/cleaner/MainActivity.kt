@@ -18,6 +18,11 @@ import android.content.Context
 import android.content.ClipData
 import android.content.ClipboardManager
 import app.pure.cleaner.ui.TerminalPresentation
+import app.pure.cleaner.ui.TerminalCoreView
+import app.pure.cleaner.ui.TerminalActivityView
+import android.os.SystemClock
+import android.animation.ValueAnimator
+import android.graphics.drawable.StateListDrawable
 import java.text.DateFormat
 import java.util.Date
 import android.text.InputType
@@ -37,7 +42,7 @@ class MainActivity : Activity() {
     private var activePage = ""
     private lateinit var footer: LinearLayout
     private val muted = 0xffaaaaaa.toInt()
-    private val border = 0xff414141.toInt()
+    private val border = 0xff333333.toInt()
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
     private fun mono() = Typeface.MONOSPACE
     private fun outline(fill: Int = Color.BLACK, stroke: Int = border) = GradientDrawable().apply {
@@ -77,9 +82,9 @@ class MainActivity : Activity() {
             }
         }
         val header = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
-        val logo = textView("PURE_",28,Color.WHITE,true)
+        val logo = textView("PURE_",32,Color.WHITE,true)
         header.addView(logo, LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(textView("v1.1.1 / "+section,11,muted))
+        header.addView(textView("v1.2.0 / "+section,11,muted))
         shell.addView(header,params(bottom=12))
         shell.addView(View(this).apply { setBackgroundColor(Color.WHITE) },LinearLayout.LayoutParams(-1,dp(1)))
         root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0,dp(18),0,dp(18)) }
@@ -91,7 +96,7 @@ class MainActivity : Activity() {
         shell.addView(foot,params(top=10))
         setContentView(shell)
         shell.requestApplyInsets()
-        status=label(message,16)
+        status=label(message,17)
     }
     private fun textView(value:String,size:Int,color:Int=Color.WHITE,bold:Boolean=false)=TextView(this).apply {
         text=value; textSize=size.toFloat(); setTextColor(color)
@@ -103,7 +108,7 @@ class MainActivity : Activity() {
         textView(text,size,color).also { root.addView(it,params(bottom=12)) }
     private fun caption(text:String)=label(text,12,muted)
     private fun section(text:String) {
-        root.addView(textView(text,12,muted,true),params(top=12,bottom=8))
+        root.addView(textView("── "+text,12,muted,true),params(top=20,bottom=10))
     }
     private fun input(hint:String,type:Int,secret:Boolean=false):EditText=EditText(this).apply {
         this.hint=hint; inputType=type; setTextColor(Color.WHITE); setHintTextColor(muted)
@@ -115,12 +120,15 @@ class MainActivity : Activity() {
     }
     private fun button(text:String,primary:Boolean=false,fixed:Boolean=false,action:(Button)->Unit):Button=Button(this).apply {
         this.text=text; isAllCaps=false; typeface=mono(); textSize=14f
-        minHeight=dp(52); minimumHeight=dp(52); minWidth=0; minimumWidth=0
+        minHeight=dp(54); minimumHeight=dp(54); minWidth=0; minimumWidth=0
         setPadding(dp(14),dp(12),dp(14),dp(12)); gravity=Gravity.CENTER
         stateListAnimator=null; backgroundTintList=null
         val enabledColor=if(primary) Color.BLACK else Color.WHITE
         setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled),intArrayOf()),intArrayOf(muted,enabledColor)))
-        background=RippleDrawable(ColorStateList.valueOf(if(primary) 0x22000000 else 0x33ffffff),outline(if(primary) Color.WHITE else Color.BLACK,Color.WHITE),null)
+        background=RippleDrawable(ColorStateList.valueOf(if(primary) 0x22000000 else 0x33ffffff),StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused),outline(if(primary) Color.WHITE else 0xff252525.toInt(),Color.WHITE))
+            addState(intArrayOf(),outline(if(primary) Color.WHITE else Color.BLACK,if(primary) Color.WHITE else 0xff777777.toInt()))
+        },null)
         setOnClickListener { action(this) }
         (if(fixed) footer else root).addView(this,params(bottom=8))
     }
@@ -144,7 +152,7 @@ class MainActivity : Activity() {
             values.forEach { (name,value) ->
                 val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(0,dp(7),0,dp(7)) }
                 row.addView(textView(name,12,muted),LinearLayout.LayoutParams(0,-2,1f))
-                row.addView(textView(value,16,Color.WHITE,true))
+                row.addView(textView(value,19,Color.WHITE,true))
                 panel.addView(row,params())
             }
         } else values.forEachIndexed { i, pair ->
@@ -201,6 +209,15 @@ class MainActivity : Activity() {
     private fun home() {
         page("[ ONLINE ] Аккаунт подключён","HOME")
         status.accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+        val core=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL;background=outline()
+            setPadding(dp(12),dp(12),dp(12),dp(14))
+            addView(textView("CORE / 01                 +",11,muted),LinearLayout.LayoutParams(-1,-2))
+            addView(TerminalCoreView(this@MainActivity),LinearLayout.LayoutParams(-1,dp(176)))
+            addView(textView("S Y S T E M   R E A D Y",12,Color.WHITE,true))
+            addView(textView("LOCAL SESSION  /  ACTIVE",10,muted),params(top=6))
+        }
+        root.addView(core,params(bottom=18))
         caption("Локальная проверка Telegram. Каналы исключены. Очистка удаляет сообщения ДЛЯ ВСЕХ в личных чатах и группах при наличии прав.")
         section("01 / ПОСЛЕДНЯЯ ПРОВЕРКА")
         val last=label("Загрузка контрольной точки…",14)
@@ -256,30 +273,54 @@ class MainActivity : Activity() {
             Action.PREVIEW_PRIVATE -> "Только личные чаты / без удаления"
             Action.PREVIEW -> "Все доступные чаты кроме каналов / без удаления"
         })
-        val busy=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
-            isIndeterminate=true
-            indeterminateTintList=ColorStateList.valueOf(Color.WHITE)
-        }
-        root.addView(busy,params(bottom=16))
+        val began=SystemClock.elapsedRealtime()
+        val activity=textView("ACTIVE  /  00:00",12,Color.WHITE,true)
+        root.addView(activity,params(bottom=8))
+        root.addView(TerminalActivityView(this),LinearLayout.LayoutParams(-1,dp(8)))
+        caption("Индикатор активности • не процент выполнения")
         section("01 / ТЕКУЩИЙ ЧАТ")
-        val chat=label("Получение списка…",15)
+        val chat=textView("Получение списка…",16,Color.WHITE,true).apply {
+            background=outline();setPadding(dp(14),dp(16),dp(14),dp(16))
+        }
+        root.addView(chat,params(bottom=10))
         section("02 / СЧЁТЧИКИ")
         val panel=counters(Counts())
-        section("03 / СОБЫТИЯ")
-        val log=label("",12,muted)
-        val lines=ArrayDeque<String>()
-        fun append(value:String) {
-            lines.addLast(value)
-            if(lines.size>12) lines.removeFirst()
-            log.text=lines.joinToString("\n")
+        section("03 / LIVE OUTPUT")
+        val log=textView("",12,0xffcccccc.toInt()).apply {
+            background=outline();setPadding(dp(12),dp(14),dp(12),dp(14));minHeight=dp(136)
         }
+        root.addView(log,params(bottom=8))
+        val lines=ArrayDeque<String>()
+        var previous=Counts()
+        var stopping=false
+        fun elapsed()=TerminalPresentation.elapsed(SystemClock.elapsedRealtime()-began)
+        fun renderLog(caret:Boolean) { log.text=lines.joinToString("\n")+(if(caret) "\n> ▋" else "\n> ") }
+        fun append(value:String) {
+            lines.addLast(elapsed()+" "+value)
+            if(lines.size>10) lines.removeFirst()
+            renderLog(true)
+        }
+        append("[ INIT ] Открытие сессии")
+        val ticker=object:Runnable {
+            override fun run() {
+                if(generation!=currentPage || !activity.isAttachedToWindow) return
+                val motion=ValueAnimator.areAnimatorsEnabled()
+                val tick=(SystemClock.elapsedRealtime()-began)/500
+                activity.text=(if(stopping) "STOPPING" else "ACTIVE")+(if(motion) ".".repeat((tick%3+1).toInt()) else "")+"  /  "+elapsed()
+                renderLog(!motion || tick%2==0L)
+                activity.postDelayed(this,500)
+            }
+        }
+        activity.post(ticker)
         button("Остановить",fixed=true){b->
-            scanStop?.cancel();b.isEnabled=false;status.text="[ STOP ] Остановка"
+            stopping=true;scanStop?.cancel();b.isEnabled=false;status.text="[ STOP ] Остановка"
             append("[ STOP ] Запрошена остановка")
         }
         scanStop=gateway?.startScan(mode,action,resume,confirmed,{event->
             if(generation==currentPage) {
                 updateCounters(panel,event.counts)
+                TerminalPresentation.deltas(previous,event.counts).forEach { append(it) }
+                previous=event.counts
                 if(event.operation=="DISCOVERY") chat.text="Загрузка списка • пакет "+event.code
                 if(event.operation=="CHAT_ERROR") append("[ WARN ] "+(event.code ?: "CHAT"))
                 if(event.operation=="HISTORY_RETRY") append("[ RETRY ] Медленный ответ Telegram; меньшая страница")
@@ -297,6 +338,10 @@ class MainActivity : Activity() {
         page(if(partial) "[ WARN ] Частично завершено" else TerminalPresentation.outcome(result.outcome),"RESULT")
         caption(TerminalPresentation.mode(mode)+" • "+if(action==Action.CLEAN_ALL) "Очистка" else "Без удаления")
         if(action!=Action.CLEAN_ALL) caption("Кандидаты — предварительная оценка. Права проверяются перед каждым реальным удалением.")
+        val summary=textView(if(partial) "PARTIAL" else result.outcome.name,30,Color.WHITE,true).apply {
+            background=outline();setPadding(dp(16),dp(22),dp(16),dp(22));gravity=Gravity.CENTER
+        }
+        root.addView(summary,params(bottom=12))
         section("01 / ИТОГ")
         counters(result.counts,result.outcome==Outcome.FAILED)
         if(result.outcome==Outcome.FAILED) {
@@ -304,7 +349,7 @@ class MainActivity : Activity() {
             caption("Код ошибки: "+code)
             if(code.contains("TIMEOUT") || code=="HISTORY_NETWORK_STALLED") caption("Telegram не ответил вовремя. Проверьте сеть и продолжите проверку; недоступная история не считается проверенной.")
             button("Скопировать код ошибки") {
-                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("PURE diagnostic","PURE 1.1.1 / "+mode.name+" / "+action.name+" / "+code))
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("PURE diagnostic","PURE 1.2.0 / "+mode.name+" / "+action.name+" / "+code))
             }
         }
         caption(when(result.outcome) {

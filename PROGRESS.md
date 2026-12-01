@@ -12,3 +12,5 @@ RC2 CI successful 46580762277, live owner report FULL/PREVIEW/GetChatHistory_TIM
 2026-12-01 owner explicitly changed deletion scope to all participants. 1.1.0 RC4 implements verified per-type cleanup with separate CLEAN_ALL checkpoint and revoke proof namespace, no reuse of old local-only proofs. RC3 timeout CI passed 46582945187. RC4 CI and manual tests pending.
 
 RC4 CI 46625693511 successful. Owner requests direct cleanup without manual test markers. RC5 removes marker onboarding and proof gating, retains per-run explicit consent, fresh permission and content checks, supported chat scope, separate reset cleanup checkpoint. RC5 CI pending.
+
+RC5 CI passed 46626783012. RC6 UI-only polish: Canvas perspective wireframe, activity indicator, elapsed real time, bounded event deltas, result panel. App ID and storage schema unchanged; versionCode 11. Stable signed release remains conditional on owner secrets. CI pending.

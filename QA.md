@@ -81,3 +81,8 @@ Previous local-only tests are historical evidence, NOT valid for RC4. New policy
 - [x] RC4 CI 46625693511 successful.
 ## RC5 direct cleanup
 - [ ] CI: synthetic tests, lint, audit, APK. Exactly one mutation call site with revoke=true, no marker UI or gateway paths, no cleanup without confirmation. Old cleanup checkpoint namespace invalidated. Live behavior remains unverified; use disposable chats before mass deletion.
+
+## RC6 UI
+- [ ] CI compile, lint and tests including finite wireframe projection and real event increments.
+- [ ] Phone visual/lifecycle testing, reduced motion, small screen, existing session retained on same-key update.
+- [ ] Owner signing key configured; verify second signed build installs over first. Existing ephemeral debug signature migration not possible without original key.

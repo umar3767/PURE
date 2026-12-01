@@ -4,6 +4,16 @@ import app.pure.cleaner.scan.*
 
 /** Presentation only; values are taken from actual scan events, never estimated. */
 object TerminalPresentation {
+    fun elapsed(ms:Long):String {
+        val seconds=ms.coerceAtLeast(0)/1000
+        return java.lang.String.format(java.util.Locale.ROOT,"%02d:%02d",seconds/60,seconds%60)
+    }
+    fun deltas(old:Counts,new:Counts):List<String> = buildList {
+        if(new.matched>old.matched) add("[ MATCH ] +"+(new.matched-old.matched))
+        if(new.deleted>old.deleted) add("[ DELETE ] +"+(new.deleted-old.deleted))
+        if(new.skipped>old.skipped) add("[ SKIP ] +"+(new.skipped-old.skipped))
+        if(new.visited>old.visited) add("[ READ ] "+new.visited)
+    }
     fun mode(mode:ScanMode)=when(mode){
         ScanMode.FULL -> "Полная проверка"
         ScanMode.QUICK -> "Быстрая проверка"
