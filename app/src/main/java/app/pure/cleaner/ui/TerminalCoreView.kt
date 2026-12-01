@@ -11,7 +11,7 @@ import kotlin.math.*
 
 /** Perspective wireframe, no textures, timers or GPU dependencies. */
 object CoreGeometry {
-    private val vertices = Array(8) { i -> doubleArrayOf(if(i and 1==0) -1.0 else 1.0,if(i and 2==0) -1.0 else 1.0,if(i and 4==0) -1.0 else 1.0) }
+    private val vertices = Array(8) { i -> doubleArrayOf(if((i and 1)==0) -1.0 else 1.0,if((i and 2)==0) -1.0 else 1.0,if((i and 4)==0) -1.0 else 1.0) }
     val edges = (0..7).flatMap { a -> listOf(1,2,4).map { a xor it }.filter { it>a }.map { a to it } }
     fun project(t:Double):Array<DoubleArray> {
         val a=t*0.48; val b=t*0.31+0.42
@@ -28,6 +28,7 @@ object CoreGeometry {
 class TerminalCoreView(context:Context):View(context) {
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     private val born=SystemClock.uptimeMillis()
+    private val visibleRect=android.graphics.Rect()
     init { importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO }
     override fun onDraw(canvas:Canvas) {
         super.onDraw(canvas)
@@ -55,7 +56,8 @@ class TerminalCoreView(context:Context):View(context) {
         paint.style=Paint.Style.FILL
         paint.color=Color.WHITE
         for(v in p) canvas.drawCircle(cx+v[0].toFloat()*unit,cy+v[1].toFloat()*unit,2.2f,paint)
-        if(motion && isShown && windowVisibility==VISIBLE && isAttachedToWindow) postInvalidateDelayed(33)
+        if(motion && isShown && windowVisibility==VISIBLE && isAttachedToWindow && getLocalVisibleRect(visibleRect)) postInvalidateDelayed(33)
     }
+    override fun onVisibilityAggregated(isVisible:Boolean) { super.onVisibilityAggregated(isVisible); if(isVisible) invalidate() }
     override fun onWindowVisibilityChanged(visibility:Int) { super.onWindowVisibilityChanged(visibility); if(visibility==VISIBLE) invalidate() }
 }

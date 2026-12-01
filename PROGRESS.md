@@ -14,3 +14,5 @@ RC2 CI successful 46580762277, live owner report FULL/PREVIEW/GetChatHistory_TIM
 RC4 CI 46625693511 successful. Owner requests direct cleanup without manual test markers. RC5 removes marker onboarding and proof gating, retains per-run explicit consent, fresh permission and content checks, supported chat scope, separate reset cleanup checkpoint. RC5 CI pending.
 
 RC5 CI passed 46626783012. RC6 UI-only polish: Canvas perspective wireframe, activity indicator, elapsed real time, bounded event deltas, result panel. App ID and storage schema unchanged; versionCode 11. Stable signed release remains conditional on owner secrets. CI pending.
+
+RC7 review: cancel terminal callbacks when leaving page or stopping activity; narrow-screen core height; bounded bar geometry; projection and terminal event stress tests; byte-for-byte RC5 non-UI compatibility guard. CI pending; owner signing remains unconfigured.

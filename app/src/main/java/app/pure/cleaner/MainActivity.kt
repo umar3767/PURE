@@ -12,7 +12,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.os.Build
-import android.text.TextUtils
 import android.view.inputmethod.InputMethodManager
 import android.content.Context
 import android.content.ClipData
@@ -40,6 +39,12 @@ class MainActivity : Activity() {
     private var generation = 0
     private var scanStop: StopToken? = null
     private var activePage = ""
+    private var tickerView:View?=null
+    private var tickerTask:Runnable?=null
+    private fun stopTicker() {
+        tickerTask?.let { tickerView?.removeCallbacks(it) }
+        tickerView=null; tickerTask=null
+    }
     private lateinit var footer: LinearLayout
     private val muted = 0xffaaaaaa.toInt()
     private val border = 0xff333333.toInt()
@@ -64,6 +69,7 @@ class MainActivity : Activity() {
         } catch (_: Exception) { page("Локальное хранилище недоступно. Не сбрасывайте данные без необходимости.") }
     }
     private fun page(message: String, section: String = "SESSION") {
+        stopTicker()
         generation++
         activePage = section
         val shell = LinearLayout(this).apply {
@@ -84,7 +90,7 @@ class MainActivity : Activity() {
         val header = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         val logo = textView("PURE_",32,Color.WHITE,true)
         header.addView(logo, LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(textView("v1.2.0 / "+section,11,muted))
+        header.addView(textView("v1.2.1 / "+section,11,muted))
         shell.addView(header,params(bottom=12))
         shell.addView(View(this).apply { setBackgroundColor(Color.WHITE) },LinearLayout.LayoutParams(-1,dp(1)))
         root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0,dp(18),0,dp(18)) }
@@ -212,8 +218,8 @@ class MainActivity : Activity() {
         val core=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL;background=outline()
             setPadding(dp(12),dp(12),dp(12),dp(14))
-            addView(textView("CORE / 01                 +",11,muted),LinearLayout.LayoutParams(-1,-2))
-            addView(TerminalCoreView(this@MainActivity),LinearLayout.LayoutParams(-1,dp(176)))
+            addView(textView("CORE / 01",11,muted),LinearLayout.LayoutParams(-1,-2))
+            addView(TerminalCoreView(this@MainActivity),LinearLayout.LayoutParams(-1,dp(if(resources.configuration.screenHeightDp<480) 116 else 176)))
             addView(textView("S Y S T E M   R E A D Y",12,Color.WHITE,true))
             addView(textView("LOCAL SESSION  /  ACTIVE",10,muted),params(top=6))
         }
@@ -303,7 +309,7 @@ class MainActivity : Activity() {
         append("[ INIT ] Открытие сессии")
         val ticker=object:Runnable {
             override fun run() {
-                if(generation!=currentPage || !activity.isAttachedToWindow) return
+                if(generation!=currentPage || !activity.isAttachedToWindow || activity.windowVisibility!=View.VISIBLE) return
                 val motion=ValueAnimator.areAnimatorsEnabled()
                 val tick=(SystemClock.elapsedRealtime()-began)/500
                 activity.text=(if(stopping) "STOPPING" else "ACTIVE")+(if(motion) ".".repeat((tick%3+1).toInt()) else "")+"  /  "+elapsed()
@@ -311,6 +317,7 @@ class MainActivity : Activity() {
                 activity.postDelayed(this,500)
             }
         }
+        tickerView=activity; tickerTask=ticker
         activity.post(ticker)
         button("Остановить",fixed=true){b->
             stopping=true;scanStop?.cancel();b.isEnabled=false;status.text="[ STOP ] Остановка"
@@ -329,7 +336,7 @@ class MainActivity : Activity() {
             }
         },{result->
             scanStop=null
-            if(generation==currentPage) resultScreen(mode,result,action)
+            if(generation==currentPage && !isFinishing && !isDestroyed) resultScreen(mode,result,action)
         })
         if(scanStop==null) resultScreen(mode,ScanResult(Outcome.FAILED,Counts(),"SESSION"),action)
     }
@@ -349,7 +356,7 @@ class MainActivity : Activity() {
             caption("Код ошибки: "+code)
             if(code.contains("TIMEOUT") || code=="HISTORY_NETWORK_STALLED") caption("Telegram не ответил вовремя. Проверьте сеть и продолжите проверку; недоступная история не считается проверенной.")
             button("Скопировать код ошибки") {
-                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("PURE diagnostic","PURE 1.2.0 / "+mode.name+" / "+action.name+" / "+code))
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("PURE diagnostic","PURE 1.2.1 / "+mode.name+" / "+action.name+" / "+code))
             }
         }
         caption(when(result.outcome) {
@@ -369,6 +376,6 @@ class MainActivity : Activity() {
         if(activePage=="RESULT") {home();return}
         super.onBackPressed()
     }
-    override fun onStop(){scanStop?.cancel();gateway?.stopForegroundWork();super.onStop()}
-    override fun onDestroy() { scanStop?.cancel(); gateway?.close(); super.onDestroy() }
+    override fun onStop(){stopTicker();scanStop?.cancel();gateway?.stopForegroundWork();super.onStop()}
+    override fun onDestroy() { stopTicker();generation++;scanStop?.cancel(); gateway?.close(); super.onDestroy() }
 }

@@ -86,3 +86,6 @@ Previous local-only tests are historical evidence, NOT valid for RC4. New policy
 - [ ] CI compile, lint and tests including finite wireframe projection and real event increments.
 - [ ] Phone visual/lifecycle testing, reduced motion, small screen, existing session retained on same-key update.
 - [ ] Owner signing key configured; verify second signed build installs over first. Existing ephemeral debug signature migration not possible without original key.
+
+## RC7 hardening
+- [ ] Stress projection 10,003 frames, 10,000 seeded terminal event deltas, time boundaries; compile/lint/audit; source compatibility comparison against RC5. Stop ticker on page change and activity stop; guard late result callbacks. Actual Android UI, live Telegram and matching-certificate update remain unverified.

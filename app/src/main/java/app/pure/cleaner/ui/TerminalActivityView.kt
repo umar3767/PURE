@@ -17,11 +17,13 @@ class TerminalActivityView(context:Context):View(context) {
         val motion=ValueAnimator.areAnimatorsEnabled()
         val t=if(motion) SystemClock.uptimeMillis()/100L else 0L
         val n=32
+        if(width<=0 || height<=0) return
         val step=width.toFloat()/n
+        val gap=min(2f,step*0.25f)
         for(i in 0 until n) {
             val d=abs(i-(t%n).toInt())
             p.color=when { d==0 -> 0xffeeeeee.toInt();d<4 -> 0xff777777.toInt();else -> 0xff262626.toInt() }
-            c.drawRect(i*step,0f,(i+1)*step-2f,height.toFloat(),p)
+            c.drawRect(i*step,0f,(i+1)*step-gap,height.toFloat(),p)
         }
         if(motion && isShown && windowVisibility==VISIBLE && isAttachedToWindow) postInvalidateDelayed(100)
     }
