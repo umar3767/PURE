@@ -9,10 +9,14 @@ import org.junit.Test
 class TdScanPortTest {
     private val privateChat=ChatRef(10,"private",ChatKind.PRIVATE)
     private val bad="идиот"
-    private fun chat(id:Long=10,local:Boolean=true,channel:Boolean=false)=TdApi.Chat().apply {
+    private fun chat(id:Long=10,local:Boolean=true,channel:Boolean=false,kind:ChatKind=ChatKind.PRIVATE)=TdApi.Chat().apply {
         this.id=id
         title="synthetic"
-        type=if(channel) TdApi.ChatTypeSupergroup(42,true) else TdApi.ChatTypePrivate(42)
+        type=if(channel) TdApi.ChatTypeSupergroup(42,true) else when(kind) {
+            ChatKind.BASIC_GROUP -> TdApi.ChatTypeBasicGroup(42)
+            ChatKind.SUPERGROUP -> TdApi.ChatTypeSupergroup(42,false)
+            else -> TdApi.ChatTypePrivate(42)
+        }
         canBeDeletedOnlyForSelf=local
     }
     private fun message(text:String=bad,edited:Int=0)=TdApi.Message().apply {
@@ -22,7 +26,7 @@ class TdScanPortTest {
         editDate=edited
         content=TdApi.MessageText().apply { this.text=TdApi.FormattedText(text,emptyArray()) }
     }
-    private fun props(local:Boolean)=TdApi.MessageProperties().apply { canBeDeletedOnlyForSelf=local }
+    private fun props(all:Boolean)=TdApi.MessageProperties().apply { canBeDeletedOnlyForSelf=true;canBeDeletedForAllUsers=all }
     private fun candidate()=ScanMessage(101,800,0,bad)
     @Test fun cacheAndPreviewNeverQueryMessageRightsOrMutate() {
         val calls=mutableListOf<String>()
@@ -59,7 +63,7 @@ class TdScanPortTest {
                 is TdApi.GetMessage -> message()
                 is TdApi.GetMessageProperties -> props(true)
                 is TdApi.DeleteMessages -> {
-                    assertFalse(q.revoke)
+                    assertTrue(q.revoke)
                     assertEquals(10L,q.chatId)
                     assertArrayEquals(longArrayOf(101L),q.messageIds)
                     TdApi.Ok()
@@ -67,11 +71,12 @@ class TdScanPortTest {
                 else -> error("Unexpected query")
             }
         },stop)
-        assertEquals(Removal.DELETED,port.remove(privateChat,candidate(),Action.CLEAN,stop))
+        port.authorizeCleanup(setOf(ChatKind.PRIVATE))
+        assertEquals(Removal.DELETED,port.remove(privateChat,candidate(),Action.CLEAN_ALL,stop))
         assertEquals(listOf("GetChat","GetMessage","GetMessageProperties","DeleteMessages"),calls)
     }
     @Test fun unsafeOrChangedMessagesNeverReachMutation() {
-        for(case in 0..6) {
+        for(case in 1..6) {
             val stop=StopToken()
             val port=TdScanPort({q,m ->
                 assertFalse(m)
@@ -87,7 +92,32 @@ class TdScanPortTest {
                     else -> error("Mutation reached")
                 }
             },stop)
-            assertTrue(port.remove(privateChat,candidate(),Action.CLEAN,stop) in setOf(Removal.FORBIDDEN,Removal.CHANGED))
+            port.authorizeCleanup(setOf(ChatKind.PRIVATE))
+            assertTrue(port.remove(privateChat,candidate(),Action.CLEAN_ALL,stop) in setOf(Removal.FORBIDDEN,Removal.CHANGED))
+        }
+    }
+    @Test fun groupsUseRevokeOnlyAfterPerTypeProofAndMessagePermission() {
+        for(kind in listOf(ChatKind.BASIC_GROUP,ChatKind.SUPERGROUP)) {
+            val stop=StopToken()
+            var calls=0
+            val port=TdScanPort({q,m ->
+                calls++
+                when(q) {
+                    is TdApi.GetChat -> chat(kind=kind,local=false)
+                    is TdApi.GetMessage -> message()
+                    is TdApi.GetMessageProperties -> props(true)
+                    is TdApi.DeleteMessages -> { assertTrue(m);assertTrue(q.revoke);TdApi.Ok() }
+                    else -> error("Unexpected")
+                }
+            },stop)
+            val ref=ChatRef(10,"group",kind)
+            assertEquals(Removal.FORBIDDEN,port.remove(ref,candidate(),Action.CLEAN_ALL,stop))
+            assertEquals(0,calls)
+            port.authorizeCleanup(setOf(kind))
+            assertEquals(Removal.DELETED,port.remove(ref,candidate(),Action.CLEAN_ALL,stop))
+            assertEquals(4,calls)
+            assertEquals(Removal.FORBIDDEN,port.remove(ChatRef(10,"channel",ChatKind.CHANNEL),candidate(),Action.CLEAN_ALL,stop))
+            assertEquals(4,calls)
         }
     }
     @Test fun deletionFailureIsNotRetriedOrCounted() {
@@ -103,7 +133,8 @@ class TdScanPortTest {
             }
         },stop)
         try {
-            port.remove(privateChat,candidate(),Action.CLEAN,stop)
+            port.authorizeCleanup(setOf(ChatKind.PRIVATE))
+            port.remove(privateChat,candidate(),Action.CLEAN_ALL,stop)
             fail("Unconfirmed deletion")
         } catch(e:ScanFailure) { assertEquals("DELETE_UNCONFIRMED",e.code) }
         assertEquals(1,mutations)
@@ -176,7 +207,8 @@ class TdScanPortTest {
             }
         },stop)
         try {
-            port.remove(privateChat,candidate(),Action.CLEAN,stop)
+            port.authorizeCleanup(setOf(ChatKind.PRIVATE))
+            port.remove(privateChat,candidate(),Action.CLEAN_ALL,stop)
             fail("Stop not respected")
         } catch(_:ScanStopped) {}
     }

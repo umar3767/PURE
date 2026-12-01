@@ -20,7 +20,7 @@ for p in src.rglob("*.kt"):
         calls.append((p.name, m.group(1)))
     assert not re.search(r'TdApi\.(?:DeleteChatHistory|DeleteAllCallMessages|DeleteAllMessagesBySender|DeleteChat)\s*\(', content), p.name
 assert len(calls) == 2, calls
-assert all(re.search(r',\s*false\)', args) for _, args in calls), calls
+assert all(re.search(r',\s*true\)', args) for _, args in calls), calls
 manifest = (root / "app/src/main/AndroidManifest.xml").read_text()
 assert 'android:allowBackup="false"' in manifest
 assert 'android:usesCleartextTraffic="false"' in manifest
