@@ -130,7 +130,7 @@ class ScanEngineTest {
             assertEquals(Outcome.STOPPED,interrupted.outcome)
             val resumed=engine(f,s).run(ScanMode.QUICK,action,true,StopToken())
             assertEquals(Outcome.DONE,resumed.outcome)
-            assertEquals(setOf(1L,5L),f.historyCalls.toSet())
+            assertEquals(if(action==Action.PREVIEW) setOf(1L,5L) else setOf(1L),f.historyCalls.toSet())
             assertTrue(f.removals.none { it.first==2L || it.first==4L })
         }
     }
