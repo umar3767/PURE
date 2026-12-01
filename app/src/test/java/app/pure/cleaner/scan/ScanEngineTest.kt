@@ -223,12 +223,12 @@ class ScanEngineTest {
         assertEquals(setOf(1L,3L),f.historyCalls.toSet())
         assertEquals(0L,all.counts.skipped)
     }
-    @Test fun cleanupOnlyVisitsExplicitlyVerifiedTypes() {
+    @Test fun cleanupOnlyVisitsExplicitlyAuthorizedTypes() {
         val f=Fake().apply { seed();list=list+ChatRef(3,"group",ChatKind.SUPERGROUP)
             data[3]=mutableListOf(ScanMessage(1,800,0,"bad")) }
         val s=Memory()
         val denied=ScanEngine(f,s,emptySet()) { it=="bad" }.run(ScanMode.FULL,Action.CLEAN_ALL,false,StopToken())
-        assertEquals("SAFETY_TEST_REQUIRED",denied.code)
+        assertEquals("CLEAN_SCOPE_REQUIRED",denied.code)
         assertTrue(f.historyCalls.isEmpty())
         val allowed=ScanEngine(f,s,setOf(ChatKind.SUPERGROUP)) { it=="bad" }.run(ScanMode.FULL,Action.CLEAN_ALL,false,StopToken())
         assertEquals(Outcome.DONE,allowed.outcome)

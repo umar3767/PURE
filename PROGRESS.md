@@ -10,3 +10,5 @@ RC2 private-only preview added; cleanup avoids group history because groups cann
 RC2 CI successful 46580762277, live owner report FULL/PREVIEW/GetChatHistory_TIMEOUT. RC3 retries history at same anchor with <=32 messages and 40s timeout; persistent timeout isolated, three consecutive timeout chats end with resumable network-stall result. CI pending. No mutation retry.
 
 2026-12-01 owner explicitly changed deletion scope to all participants. 1.1.0 RC4 implements verified per-type cleanup with separate CLEAN_ALL checkpoint and revoke proof namespace, no reuse of old local-only proofs. RC3 timeout CI passed 46582945187. RC4 CI and manual tests pending.
+
+RC4 CI 46625693511 successful. Owner requests direct cleanup without manual test markers. RC5 removes marker onboarding and proof gating, retains per-run explicit consent, fresh permission and content checks, supported chat scope, separate reset cleanup checkpoint. RC5 CI pending.

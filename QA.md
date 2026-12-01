@@ -77,3 +77,7 @@ RC2: private-only preview and cleanup skip all groups before history loading; or
 - [x] RC3 CI 46582945187 passed. Live account follow-up not confirmed.
 ## RC4 owner-approved revoke-for-all scope
 Previous local-only tests are historical evidence, NOT valid for RC4. New policy requires fresh canBeDeletedForAllUsers, revoke=true, supported chat type, new per-account proof; test each type with consenting participants. No local-only fallback, no channels. New synthetic tests and CI pending. Real device proof pending. Signing still owner action.
+
+- [x] RC4 CI 46625693511 successful.
+## RC5 direct cleanup
+- [ ] CI: synthetic tests, lint, audit, APK. Exactly one mutation call site with revoke=true, no marker UI or gateway paths, no cleanup without confirmation. Old cleanup checkpoint namespace invalidated. Live behavior remains unverified; use disposable chats before mass deletion.
