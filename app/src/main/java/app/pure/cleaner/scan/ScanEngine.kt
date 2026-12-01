@@ -52,7 +52,7 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
             stop.check()
             val account = port.accountId()
             if (account <= 0) throw ScanFailure("ACCOUNT")
-            if(action==Action.CLEAN_ALL && cleanKinds.intersect(DeletePolicy.supportedKinds).isEmpty()) throw ScanFailure("SAFETY_TEST_REQUIRED")
+            if(action==Action.CLEAN_ALL && cleanKinds.intersect(DeletePolicy.supportedKinds).isEmpty()) throw ScanFailure("CLEAN_SCOPE_REQUIRED")
             val saved = store.load(account, action)
             val now = port.serverTime()
             if (now <= 0 || now < (saved.success?.time ?: 0)) throw ScanFailure("CLOCK")
@@ -69,7 +69,7 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
             event(ScanEvent("LIST", counts))
             // Broadcast channels are outside the scan scope, including archive and resume.
             port.onDiscovery { n -> event(ScanEvent("DISCOVERY",counts,code=n.toString())) }
-            // Only verified supported types enter cleanup.
+            // Only explicitly authorized supported types enter cleanup.
             val chats = port.chats().filter { chat -> when(action) {
                 Action.PREVIEW -> chat.kind != ChatKind.CHANNEL
                 Action.PREVIEW_PRIVATE -> chat.kind == ChatKind.PRIVATE

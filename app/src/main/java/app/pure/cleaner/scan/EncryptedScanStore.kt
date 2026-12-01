@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class EncryptedScanStore(private val secure: SecureStore): ScanStore {
-    private fun key(account: Long, action: Action) = "scan_v1_"+account+"_"+action.name
+    private fun key(account: Long, action: Action) = (if(action==Action.CLEAN_ALL) "scan_v2_" else "scan_v1_")+account+"_"+action.name
     private fun ids(array: JSONArray): Set<Long> = (0 until array.length()).map { array.getLong(it) }.toSet()
     private fun array(ids: Set<Long>) = JSONArray(ids.toList())
     override fun load(account: Long, action: Action): Saved {

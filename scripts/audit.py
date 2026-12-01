@@ -19,7 +19,10 @@ for p in src.rglob("*.kt"):
     for m in re.finditer(r'TdApi\.DeleteMessages\s*\(([^;\n]+)', content):
         calls.append((p.name, m.group(1)))
     assert not re.search(r'TdApi\.(?:DeleteChatHistory|DeleteAllCallMessages|DeleteAllMessagesBySender|DeleteChat)\s*\(', content), p.name
-assert len(calls) == 2, calls
+assert len(calls) == 1, calls
+assert calls[0][0] == 'TdScanPort.kt', calls
+assert 'PURE_REVOKE_TEST' not in (src / 'app/pure/cleaner/MainActivity.kt').read_text()
+assert 'PURE_REVOKE_TEST' not in (src / 'app/pure/cleaner/TelegramGateway.kt').read_text()
 assert all(re.search(r',\s*true\)', args) for _, args in calls), calls
 manifest = (root / "app/src/main/AndroidManifest.xml").read_text()
 assert 'android:allowBackup="false"' in manifest
