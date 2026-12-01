@@ -18,6 +18,7 @@ object TerminalPresentation {
         "CHAT" -> "[ SCAN ] Проверка чата"
         "PAGE" -> null
         "CHAT_DONE" -> "[ OK ] Чат проверен"
+        "CHAT_ERROR" -> "[ WARN ] Чат недоступен"
         else -> null
     }
     fun metrics(c:Counts,failed:Boolean=false):List<Pair<String,Long>> = listOf(
@@ -25,9 +26,9 @@ object TerminalPresentation {
         "Просмотрено" to c.visited,
         "Проверено фильтром" to c.checked,
         "Найдено" to c.matched,
-        "Можно удалить" to c.wouldDelete,
+        "Кандидаты (личные)" to c.wouldDelete,
         "Удалено" to c.deleted,
         "Пропущено" to c.skipped,
-        "Ошибки завершения" to if(failed) 1L else 0L
+        "Ошибки" to (c.errors.toLong()+if(failed && c.errors==0) 1L else 0L)
     )
 }

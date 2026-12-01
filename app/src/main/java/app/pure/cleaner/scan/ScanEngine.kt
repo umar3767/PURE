@@ -11,14 +11,16 @@ enum class Outcome { DONE, STOPPED, FAILED }
 data class ChatRef(val id: Long, val title: String, val kind: ChatKind)
 data class ScanMessage(val id: Long, val date: Long, val edited: Long, val text: String?)
 data class Counts(val chats: Int = 0, val visited: Long = 0, val checked: Long = 0,
-    val matched: Long = 0, val deleted: Long = 0, val wouldDelete: Long = 0, val skipped: Long = 0)
+    val matched: Long = 0, val deleted: Long = 0, val wouldDelete: Long = 0, val skipped: Long = 0, val errors: Int = 0)
 data class Checkpoint(val time: Long, val chats: Set<Long>)
 data class Pending(val mode: ScanMode, val started: Long, val finishedChats: Set<Long>, val counts: Counts)
 data class Saved(val success: Checkpoint? = null, val pending: Pending? = null)
 data class ScanResult(val outcome: Outcome, val counts: Counts, val code: String? = null)
-data class ScanEvent(val operation: String, val counts: Counts, val title: String? = null)
+data class ScanEvent(val operation: String, val counts: Counts, val title: String? = null, val code: String? = null)
 class ScanFailure(val code: String): RuntimeException(code)
 class ScanStopped: RuntimeException()
+/** Only explicit read-side access errors can be isolated. Mutations never use this exception. */
+class ChatUnavailable(val code: String): RuntimeException(code)
 class StopToken {
     private val stopped = AtomicBoolean(false)
     fun cancel() { stopped.set(true) }
@@ -28,6 +30,7 @@ interface ScanPort {
     fun accountId(): Long
     fun serverTime(): Long
     fun chats(): List<ChatRef>
+    fun onDiscovery(progress: (Int) -> Unit) {}
     /** Descending IDs; an inclusive anchor may recur. Limit <= 100. */
     fun history(chat: ChatRef, anchor: Long, limit: Int): List<ScanMessage>
     /** Must re-read permissions and contents, and never revoke for others. */
@@ -51,6 +54,7 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
             if (now <= 0 || now < (saved.success?.time ?: 0)) throw ScanFailure("CLOCK")
             if (mode == ScanMode.QUICK && saved.success == null) throw ScanFailure("FULL_REQUIRED")
             val pending = saved.pending?.takeIf { resume && it.mode == mode }
+            if (resume && pending == null) throw ScanFailure("NO_PENDING")
             val start = pending?.started ?: now
             if (start > now) throw ScanFailure("CLOCK")
             val completed = pending?.finishedChats?.toMutableSet() ?: mutableSetOf()
@@ -60,7 +64,9 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
             persist()
             event(ScanEvent("LIST", counts))
             // Broadcast channels are outside the scan scope, including archive and resume.
+            port.onDiscovery { n -> event(ScanEvent("DISCOVERY",counts,code=n.toString())) }
             val chats = port.chats().filter { it.kind != ChatKind.CHANNEL }.distinctBy { it.id }
+            var firstError: String? = null
             completed.retainAll(chats.map { it.id }.toSet())
             persist()
             for (chat in chats) {
@@ -71,13 +77,14 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
                     else -> 0
                 }
                 event(ScanEvent("CHAT", counts, chat.title))
-                var anchor = 0L
-                var page = page(chat, anchor)
+                try {
+                var page = page(chat, 0L)
+                var lastUi = System.nanoTime()
                 while (page.isNotEmpty()) {
                     stop.check()
                     val last = page.last().id
                     // Fetch the next page BEFORE deleting a possible pagination anchor.
-                    val next = older(chat, last, stop)
+                    val next = if (action == Action.CLEAN) older(chat, last, stop) else null
                     for (message in page) {
                         stop.check()
                         counts = counts.copy(visited = counts.visited + 1)
@@ -98,17 +105,27 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
                             Removal.FORBIDDEN, Removal.CHANGED -> counts.copy(skipped = counts.skipped + 1)
                         }
                     }
-                    anchor = last
-                    page = next
-                    persist()
-                    event(ScanEvent("PAGE", counts, chat.title))
+                    val tick = System.nanoTime()
+                    if (tick-lastUi >= 200_000_000L || page.size < 100) {
+                        event(ScanEvent("PAGE", counts, chat.title))
+                        lastUi=tick
+                    }
+                    page = next ?: older(chat,last,stop)
                 }
                 completed.add(chat.id)
                 counts = counts.copy(chats = counts.chats + 1)
                 persist()
                 event(ScanEvent("CHAT_DONE", counts, chat.title))
+                } catch (e: ChatUnavailable) {
+                    completed.remove(chat.id)
+                    counts=counts.copy(errors=counts.errors+1)
+                    if(firstError==null) firstError=e.code
+                    persist()
+                    event(ScanEvent("CHAT_ERROR",counts,chat.title,e.code))
+                }
             }
             stop.check()
+            if(firstError!=null) return ScanResult(Outcome.FAILED,counts,"PARTIAL_"+firstError)
             // Only a completed run advances the successful watermark. Preview and clean stores are isolated.
             store.save(account, action, Saved(Checkpoint(start, chats.map { it.id }.toSet()), null))
             return ScanResult(Outcome.DONE, counts)
@@ -128,8 +145,8 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
         return raw.distinctBy { it.id }.filter { anchor == 0L || it.id < anchor }
     }
     private fun older(chat: ChatRef, anchor: Long, stop: StopToken): List<ScanMessage> {
-        // Short pages do not imply end; confirm an empty/anchor-only page twice.
-        repeat(3) {
+        // Short pages do not imply end. Confirm a no-progress response once.
+        repeat(2) {
             stop.check()
             val result = page(chat, anchor)
             if (result.isNotEmpty()) return result

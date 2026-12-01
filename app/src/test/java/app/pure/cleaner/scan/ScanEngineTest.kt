@@ -14,6 +14,8 @@ class ScanEngineTest {
         var account = 1L
         var now = 1000L
         var fail = false
+        var inaccessible = setOf<Long>()
+        var pageSize = 2
         var deny = false
         var changed = false
         var list = listOf(ChatRef(1,"test",ChatKind.PRIVATE),ChatRef(2,"channel",ChatKind.CHANNEL))
@@ -28,7 +30,8 @@ class ScanEngineTest {
             historyCalls.add(chat.id)
             check(chat.kind != ChatKind.CHANNEL) { "Channel history must never be requested" }
             if(fail) throw ScanFailure("OFFLINE")
-            return data[chat.id].orEmpty().filter { anchor == 0L || it.id <= anchor }.sortedByDescending { it.id }.take(2)
+            if(chat.id in inaccessible) throw ChatUnavailable("HISTORY_TD_403")
+            return data[chat.id].orEmpty().filter { anchor == 0L || it.id <= anchor }.sortedByDescending { it.id }.take(pageSize)
         }
         override fun remove(chat: ChatRef, message: ScanMessage, action: Action, stop: StopToken): Removal {
             stop.check()
@@ -138,6 +141,37 @@ class ScanEngineTest {
         assertEquals(Counts(),r.counts)
         assertTrue(f.historyCalls.isEmpty())
         assertTrue(s.load(1,Action.PREVIEW).success!!.chats.isEmpty())
+    }
+    @Test fun inaccessibleChatDoesNotAbortOthersOrAdvanceWatermark() {
+        val f=Fake().apply { seed(); list=list+ChatRef(3,"later",ChatKind.PRIVATE)
+            data[3]=mutableListOf(ScanMessage(1,900,0,"bad")); inaccessible=setOf(1L) }
+        val s=Memory()
+        val result=engine(f,s).run(ScanMode.FULL,Action.PREVIEW,false,StopToken())
+        assertEquals(Outcome.FAILED,result.outcome)
+        assertEquals("PARTIAL_HISTORY_TD_403",result.code)
+        assertEquals(1,result.counts.errors)
+        assertEquals(1L,result.counts.wouldDelete)
+        assertNull(s.load(1,Action.PREVIEW).success)
+        assertEquals(setOf(3L),s.load(1,Action.PREVIEW).pending!!.finishedChats)
+        f.inaccessible=emptySet()
+        assertEquals(Outcome.DONE,engine(f,s).run(ScanMode.FULL,Action.PREVIEW,true,StopToken()).outcome)
+    }
+    @Test fun largeHistoryVisitsEveryMessageAndBoundsRequests() {
+        val f=Fake().apply {
+            pageSize=100
+            data[1]=(1L..10000L).map { ScanMessage(it,800,0,if(it%10==0L) "bad" else "ok") }.toMutableList()
+            data[2]=mutableListOf(ScanMessage(1,800,0,"bad"))
+        }
+        val s=Memory()
+        val r=engine(f,s).run(ScanMode.FULL,Action.PREVIEW,false,StopToken())
+        assertEquals(Outcome.DONE,r.outcome)
+        assertEquals(10000L,r.counts.visited)
+        assertEquals(1000L,r.counts.matched)
+        assertTrue(f.historyCalls.size<=105)
+        assertTrue(f.removals.isEmpty())
+    }
+    @Test fun noPendingCannotSilentlyRestart() {
+        assertEquals("NO_PENDING",engine(Fake(),Memory()).run(ScanMode.FULL,Action.PREVIEW,true,StopToken()).code)
     }
     @Test fun overlappingTimestampAndCompletedChatResume() {
         val f=Fake().apply { seed() }; val s=Memory()

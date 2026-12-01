@@ -54,7 +54,16 @@ object RussianFilter {
         if (text.isBlank()) return FilterVerdict(false)
         val original = invisible.replace(Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT), "").replace('ё','е')
         // Independent representations prevent a visual substitution from hiding a phonetic one.
-        val forms = linkedSetOf(original, visualForm(original), phonetic(original), phonetic(visualForm(original)))
+        val forms = sequence {
+            yield(original)
+            // Pure Cyrillic text needs no transliteration passes. Digits and @ may be masks.
+            if (original.any { it in 'a'..'z' || it in '0'..'9' || it=='@' }) {
+                val visual=visualForm(original)
+                yield(visual)
+                yield(phonetic(original))
+                yield(phonetic(visual))
+            }
+        }.distinct()
         for (form in forms) {
             if (masked.any { it.containsMatchIn(form) }) return FilterVerdict(true, Reason.MASKED)
             if (phrases.any { it.containsMatchIn(form) }) return FilterVerdict(true, Reason.VULGAR)

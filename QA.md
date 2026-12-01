@@ -60,3 +60,8 @@ Owner requests no channel scanning. Main/archive channels excluded at enumeratio
 - [ ] Test full/quick cleanup only on disposable conversations; groups read-only, channels excluded.
 - [ ] Stable owner-held signing key configured and fingerprint verified across two builds.
 - [ ] Device flow, offline/stop/restart, 16KB alignment, security audit and performance.
+
+- [x] RC1 CI 46490297689 success (debug/release compile, tests, lint, alignment). Owner reports a long scan ending in error; exact code unknown.
+## RC2 regression
+- [ ] Cache enumeration, no per-message preview RPC, two no-progress probes, reduced durable writes, operation-coded errors, inaccessible chat continuation, no successful watermark on partial, 10k-message fake load and resume tests.
+- [ ] Device repro (exact error code if any), account-size performance and real deletion verification.

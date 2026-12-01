@@ -77,7 +77,7 @@ class MainActivity : Activity() {
         val header = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         val logo = textView("PURE_",28,Color.WHITE,true)
         header.addView(logo, LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(textView("v1.0 / "+section,11,muted))
+        header.addView(textView("v1.0.1 / "+section,11,muted))
         shell.addView(header,params(bottom=12))
         shell.addView(View(this).apply { setBackgroundColor(Color.WHITE) },LinearLayout.LayoutParams(-1,dp(1)))
         root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0,dp(18),0,dp(18)) }
@@ -283,6 +283,8 @@ class MainActivity : Activity() {
         scanStop=gateway?.startScan(mode,action,resume,{event->
             if(generation==currentPage) {
                 updateCounters(panel,event.counts)
+                if(event.operation=="DISCOVERY") chat.text="Загрузка списка • пакет "+event.code
+                if(event.operation=="CHAT_ERROR") append("[ WARN ] "+(event.code ?: "CHAT"))
                 if(event.title!=null) chat.text=event.title.replace(Regex("[\\p{Cc}\\p{Cf}]")," ").take(160)
                 TerminalPresentation.event(event.operation)?.let { append(it) }
             }
@@ -295,13 +297,14 @@ class MainActivity : Activity() {
     private fun resultScreen(mode:ScanMode,result:ScanResult,action:Action) {
         page(TerminalPresentation.outcome(result.outcome),"RESULT")
         caption(TerminalPresentation.mode(mode)+" • "+if(action==Action.CLEAN) "Очистка" else "Без удаления")
+        if(action==Action.PREVIEW) caption("Кандидаты — предварительная оценка. Права проверяются перед каждым реальным удалением.")
         section("01 / ИТОГ")
         counters(result.counts,result.outcome==Outcome.FAILED)
         if(result.outcome==Outcome.FAILED) caption("Код ошибки: "+(result.code ?: "UNKNOWN"))
         caption(when(result.outcome) {
             Outcome.DONE -> if(action==Action.CLEAN) "Очистка завершена. Удаления подтверждены Telegram; пропущенные сообщения сохранены." else "Проверка завершена. Сообщения не удалялись."
             Outcome.STOPPED -> "Проверка остановлена. Можно продолжить с сохранённой контрольной точки."
-            Outcome.FAILED -> "Проверка не завершена. Последняя успешная контрольная точка не изменена."
+            Outcome.FAILED -> if(result.counts.errors>0) "Не все чаты доступны. Остальные обработаны, контрольная точка не продвинута. Можно продолжить после устранения ошибки." else "Проверка не завершена. Последняя успешная контрольная точка не изменена."
         })
         if(result.outcome!=Outcome.DONE) caption("Счётчики относятся к текущей попытке. Уже выполненные удаления необратимы; неподтверждённое удаление могло произойти.")
         button("На главный экран",primary=true,fixed=true){home()}

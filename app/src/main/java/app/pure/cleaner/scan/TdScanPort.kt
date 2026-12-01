@@ -6,12 +6,16 @@ import app.pure.cleaner.filter.RussianFilter
 import org.drinkless.tdlib.TdApi
 
 /** Called on a single worker thread. Request errors never become empty history. */
-class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Object, private val stop: StopToken): ScanPort {
+class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Object, private val stop: StopToken,
+    private val cachedChat: (Long)->TdApi.Chat? = { null }): ScanPort {
+    private var discovery: (Int)->Unit = {}
+    override fun onDiscovery(progress: (Int)->Unit) { discovery=progress }
+    private val chatLocal = mutableMapOf<Long,Boolean>()
     private fun read(q: TdApi.Function<*>): TdApi.Object {
         stop.check()
         val r = request(q, false)
         stop.check()
-        if (r is TdApi.Error) throw ScanFailure("TD_"+r.code)
+        if (r is TdApi.Error) throw ScanFailure(q.javaClass.simpleName+"_TD_"+r.code)
         return r
     }
     private inline fun <reified T: TdApi.Object> typed(q: TdApi.Function<*>): T =
@@ -33,8 +37,8 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
                 stop.check()
                 if (++loads > 20000) throw ScanFailure("CHAT_LIMIT")
                 when(val r = request(TdApi.LoadChats(list,100),false)) {
-                    is TdApi.Ok -> continue
-                    is TdApi.Error -> if (r.code == 404) break else throw ScanFailure("TD_"+r.code)
+                    is TdApi.Ok -> { discovery(loads); continue }
+                    is TdApi.Error -> if (r.code == 404) break else throw ScanFailure("LoadChats_TD_"+r.code)
                     else -> throw ScanFailure("CHAT_LIST")
                 }
             }
@@ -43,7 +47,10 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
             ids.addAll(result.chatIds.toList())
         }
         return ids.mapNotNull { id ->
-            val c = typed<TdApi.Chat>(TdApi.GetChat(id))
+            stop.check()
+            val c = cachedChat(id) ?: typed<TdApi.Chat>(TdApi.GetChat(id))
+            if(c.id!=id) throw ScanFailure("CHAT_ID")
+            chatLocal[id]=c.canBeDeletedOnlyForSelf
             val type = kind(c)
             if (type == ChatKind.CHANNEL) null else ChatRef(c.id,c.title,type)
         }
@@ -62,7 +69,15 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
     override fun history(chat: ChatRef, anchor: Long, limit: Int): List<ScanMessage> {
         // Defensive guard: even a caller bypassing ScanEngine must not load channel history.
         if (chat.kind == ChatKind.CHANNEL) throw ScanFailure("CHANNEL_EXCLUDED")
-        return typed<TdApi.Messages>(TdApi.GetChatHistory(chat.id,anchor,0,limit,false)).messages.map { m ->
+        stop.check()
+        val result=request(TdApi.GetChatHistory(chat.id,anchor,0,limit,false),false)
+        stop.check()
+        if(result is TdApi.Error) {
+            if(result.code in listOf(400,403,404)) throw ChatUnavailable("HISTORY_TD_"+result.code)
+            throw ScanFailure("HISTORY_TD_"+result.code)
+        }
+        val messages=result as? TdApi.Messages ?: throw ScanFailure("HISTORY_RESPONSE")
+        return messages.messages.map { m ->
             if (m.chatId != chat.id) throw ScanFailure("HISTORY_CHAT")
             ScanMessage(m.id,m.date.toLong(),m.editDate.toLong(),text(m.content))
         }
@@ -78,6 +93,8 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
     override fun remove(chat: ChatRef, message: ScanMessage, action: Action, stop: StopToken): Removal {
         stop.check()
         if (chat.kind != ChatKind.PRIVATE) return Removal.FORBIDDEN
+        // Preview counts candidates, not confirmed rights; never make per-message network requests.
+        if (action == Action.PREVIEW) return if(chatLocal[chat.id]==true) Removal.WOULD_DELETE else Removal.FORBIDDEN
         val current = typed<TdApi.Chat>(TdApi.GetChat(chat.id))
         if (kind(current) != ChatKind.PRIVATE) return Removal.FORBIDDEN
         val response=readMessage(chat.id,message.id) ?: return Removal.CHANGED
@@ -85,10 +102,13 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
         if (m.id != message.id || m.chatId != chat.id) throw ScanFailure("MESSAGE_ID")
         val value = text(m.content)
         if (value.isNullOrBlank() || value != message.text || m.editDate.toLong()!=message.edited || !RussianFilter.inspect(value).reject) return Removal.CHANGED
-        val props = typed<TdApi.MessageProperties>(TdApi.GetMessageProperties(chat.id,message.id))
+        val properties = request(TdApi.GetMessageProperties(chat.id,message.id),false)
+        stop.check()
+        if(properties is TdApi.Error && properties.code in listOf(400,403,404)) return Removal.FORBIDDEN
+        if(properties is TdApi.Error) throw ScanFailure("PROPERTIES_TD_"+properties.code)
+        val props = properties as? TdApi.MessageProperties ?: throw ScanFailure("PROPERTIES_RESPONSE")
         if (!DeletePolicy.permits(kind(current),props.canBeDeletedOnlyForSelf,current.canBeDeletedOnlyForSelf))
             return Removal.FORBIDDEN
-        if (action == Action.PREVIEW) return Removal.WOULD_DELETE
         stop.check()
         // A mutation is never retried after a timeout or uncertain response.
         val result = request(TdApi.DeleteMessages(chat.id,longArrayOf(message.id),false),true)

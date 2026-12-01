@@ -16,7 +16,7 @@ class EncryptedScanStore(private val secure: SecureStore): ScanStore {
             val c = it.getJSONObject("counts")
             Pending(ScanMode.valueOf(it.getString("mode")), it.getLong("started"), ids(it.getJSONArray("finished")),
                 Counts(c.getInt("chats"),c.getLong("visited"),c.getLong("checked"),c.getLong("matched"),
-                    c.getLong("deleted"),c.getLong("wouldDelete"),c.getLong("skipped")))
+                    c.getLong("deleted"),c.getLong("wouldDelete"),c.getLong("skipped"),c.optInt("errors",0)))
         }
         return Saved(s,p)
     }
@@ -28,7 +28,7 @@ class EncryptedScanStore(private val secure: SecureStore): ScanStore {
             json.put("pending", JSONObject().put("mode",p.mode.name).put("started",p.started)
                 .put("finished",array(p.finishedChats)).put("counts",JSONObject().put("chats",c.chats)
                     .put("visited",c.visited).put("checked",c.checked).put("matched",c.matched)
-                    .put("deleted",c.deleted).put("wouldDelete",c.wouldDelete).put("skipped",c.skipped)))
+                    .put("deleted",c.deleted).put("wouldDelete",c.wouldDelete).put("skipped",c.skipped).put("errors",c.errors)))
         }
         secure.put(key(account, action), json.toString().toByteArray(Charsets.UTF_8))
     }

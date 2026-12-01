@@ -18,3 +18,5 @@ Black/white native screens, home status and last successful preview start time, 
 
 ## 1.0 release candidate
 Real cleanup is gated by two exact marker deletions on the current account: incoming and outgoing. For each, verify the other participant still sees the marker and confirm in PURE. Only private chats are eligible, groups are read-only, channels excluded. Every cleanup requires explicit confirmation. Strict filter can delete innocent messages locally; preview recommended. No mass deletion starts automatically.
+
+RC2: cached chat discovery, preview candidates without per-message permission RPC, fresh permission/content checks retained for every deletion. Inaccessible history is reported and other chats continue; partial scan does not advance the success checkpoint. Read timeout 25 seconds; mutation timeout remains 60 seconds. Quick still visits history for old edits. Actual speed depends on Telegram/network and chat size.

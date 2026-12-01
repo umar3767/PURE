@@ -8,6 +8,7 @@ import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 import java.io.File
 import app.pure.cleaner.scan.*
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -21,6 +22,8 @@ class TelegramGateway(
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private lateinit var client: Client
+    // Immutable type is used for enumeration only; real deletion still fetches fresh rights.
+    private val discoveredChats = ConcurrentHashMap<Long,TdApi.Chat>()
     @Volatile private var closed = false
     private val scanBusy = AtomicBoolean(false)
     @Volatile private var activeStop: StopToken? = null
@@ -33,6 +36,7 @@ class TelegramGateway(
         System.loadLibrary("tdjni")
         Client.execute(TdApi.SetLogVerbosityLevel(0))
         client = Client.create({ update ->
+            if (update is TdApi.UpdateNewChat) discoveredChats[update.chat.id]=update.chat
             if (update is TdApi.UpdateAuthorizationState) main.post { handle(update.authorizationState) }
         }, { main.post { onError("Ошибка TDLib") } }, { main.post { onError("Ошибка TDLib") } })
     }
@@ -57,7 +61,7 @@ class TelegramGateway(
                     systemLanguageCode = "ru"
                     deviceModel = Build.MODEL
                     systemVersion = Build.VERSION.RELEASE
-                    applicationVersion = "1.0"
+                    applicationVersion = "1.0.1"
                 }
                 send(p) { if (it is TdApi.Error) onError("Параметры TDLib: код ${it.code}") }
             } catch (_: Exception) { onError("Ошибка локального хранилища") }
@@ -176,21 +180,21 @@ class TelegramGateway(
             val response = AtomicReference<TdApi.Object>()
             val latch = CountDownLatch(1)
             client.send(query) { obj -> response.set(obj); latch.countDown() }
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(if (mutation) 60 else 25)
             while (!latch.await(200, TimeUnit.MILLISECONDS)) {
                 // Wait for a mutation's acknowledgement even when Stop was pressed.
                 if (!mutation) stop.check()
                 if (System.nanoTime() >= deadline) {
                     if (mutation) throw ScanFailure("DELETE_UNCONFIRMED")
-                    throw ScanFailure("TIMEOUT")
+                    throw ScanFailure(query.javaClass.simpleName+"_TIMEOUT")
                 }
             }
             val result = response.get() ?: throw ScanFailure("TD_RESPONSE")
             if (mutation || result !is TdApi.Error) return result
-            if (++attempt >= 3) return result
+            if (++attempt >= 2) return result
             val wait = when {
                 result.code == 429 -> Regex("[0-9]+").find(result.message)?.value?.toLongOrNull()
-                    ?.takeIf { it in 1..60 } ?: return result
+                    ?.takeIf { it in 1..10 } ?: return result
                 result.code >= 500 -> attempt.toLong()
                 else -> return result
             }
@@ -203,7 +207,7 @@ class TelegramGateway(
         activeStop = stop
         Thread {
             val saved = try {
-                val port = TdScanPort({ q,m -> scanRequest(q,m,stop) },stop)
+                val port = TdScanPort({ q,m -> scanRequest(q,m,stop) },stop) { discoveredChats[it] }
                 val account=port.accountId()
                 val secure=SecureStore(app)
                 val store=EncryptedScanStore(secure)
@@ -227,7 +231,7 @@ class TelegramGateway(
                     if(m && (q !is TdApi.DeleteMessages || q.revoke || q.messageIds.size!=1))
                         throw ScanFailure("UNSAFE_MUTATION")
                     scanRequest(q,m,stop)
-                },stop)
+                },stop) { discoveredChats[it] }
                 val account=port.accountId()
                 if(action==Action.CLEAN && !loadProof(secure,account).unlocked) throw ScanFailure("SAFETY_TEST_REQUIRED")
                 val guarded=object:ScanPort by port {
