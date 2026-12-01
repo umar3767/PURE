@@ -73,3 +73,7 @@ RC2: private-only preview and cleanup skip all groups before history loading; or
 - [x] RC2 CI 46580762277 passed (build, tests, lint, audit, alignment). Owner reproduced FULL/PREVIEW/GetChatHistory_TIMEOUT on device.
 ## RC3 timeout regression
 - [ ] Same-anchor smaller-page retry, two timeouts -> isolated chat failure, cancellation during retry, non-history errors propagate, partial checkpoint/resume and sustained outage circuit breaker tests. Live network verification pending.
+
+- [x] RC3 CI 46582945187 passed. Live account follow-up not confirmed.
+## RC4 owner-approved revoke-for-all scope
+Previous local-only tests are historical evidence, NOT valid for RC4. New policy requires fresh canBeDeletedForAllUsers, revoke=true, supported chat type, new per-account proof; test each type with consenting participants. No local-only fallback, no channels. New synthetic tests and CI pending. Real device proof pending. Signing still owner action.

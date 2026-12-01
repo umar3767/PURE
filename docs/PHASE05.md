@@ -6,3 +6,5 @@
 - Known limitations: concurrent message edits after the last re-read may race deletion; Telegram has no atomic compare-and-delete. Strict dictionary has false positives. Quick mode still visits history for edits, and skipped older messages may need full cleanup after permissions change. Device tests and two-account confirmation pending. No final production certification yet.
 
 RC2 update: cleanup skips group history entirely, and an independent private-only preview is available. Ordinary preview preserves group coverage. Preview candidate counts are estimates, not verified deletion permissions. All real deletion guards remain.
+
+RC4 supersedes local-only policy per owner request on 2026-12-01. See MASTER_SPEC.md and current README section. Proof and action names changed; scope changes reset CLEAN_ALL checkpoint. Prior QA is historical only. New live tests required before unlocking each chat type.

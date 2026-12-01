@@ -1,3 +1,7 @@
+# PURE 1.1.0 RC4 — current scope (2026-12-01)
+**Warning: cleanup now deletes FOR EVERYONE, not just locally.** This supersedes all historical local-only instructions below. Delete only when Telegram's per-message canBeDeletedForAllUsers flag is true. Private, basic group and supergroup types unlock separately; channels and secret chats excluded from cleanup. In a consenting test chat use PURE_REVOKE_TEST as the last message. Confirm the marker disappeared for the other participant; private chats require both directions, groups one marker per type. Old local-only proofs and clean checkpoints are not reused. Preview remains read-only, estimates candidates rather than permission. Confirm every cleanup and inspect preview first. No recovery for deleted messages. Manual tests pending.
+
+## Historical implementation notes (previous scope)
 # PURE
 Минималистичная утилита очистки Telegram для Android. Этап 01: диагностика авторизации и прав удаления, НЕ готовый очиститель.
 - Android 8+; текущая тестовая сборка ARM64.

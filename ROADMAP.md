@@ -6,3 +6,5 @@
 - 04: утверждённый терминальный интерфейс, реальные события, доступность, проверка на Android.
 - 05: интеграционные тесты, аудит секретов и удаления, оптимизация, APK и инструкция.
 Каждый этап заканчивается QA и обновлением PROGRESS.md. Не переходить дальше без подтверждения пользователя. Не заявлять о выполненных тестах без доказательств.
+
+- 06 (owner approved 2026-12-01): replace local-only deletion with explicitly confirmed revoke-for-all mode, per-type proofs, new checkpoints, regression CI and consenting test chats. Earlier local-only stages are historical.
