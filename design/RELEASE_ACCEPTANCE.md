@@ -16,3 +16,8 @@ The approved design branch can produce a release candidate only after every exis
 
 ## Status
 Last green CI #30, 46846093678, commit 750a5be. New focus/black palette, performance and expanded native checks pending new CI. Signing, physical ARM64 and same-key upgrade not proven. No final release claim until completed.
+
+## Latest verified run
+
+
+CI 46865905302 (c0c1a3e, job 143407088021) SUCCESS. All seven configurations passed three instrumentation tests each (21/21 executions). QA artifact 15595983264 inspected: 70 PNGs, 53 JVM tests (0 failures/errors/skips), both lint XML reports 0 errors, 51 warnings each. Baseline 393x873 scale 1.0 has pure black dominant background in all 15 main-screen captures; dialog panel #0C0C0C. Enabled HOME, AUTH/error/IME, scan, result, confirmation and deletion progress/results reviewed as synthetic software renders. Baseline motion and IME assertions executed as part of passing test; not physical-device FPS or live Telegram verification. ARM64 native 16KiB alignment and release zipalign passed. Debug artifact 15596736815; unsigned release 15596128024. Signing step explicitly reports owner signing not configured; no signed artifact. Existing owner keystore/password/pinned cert must be configured securely or original key used locally. Do not uninstall existing installation. Same-certificate physical upgrade, hardware performance and final acceptance still pending. Main unchanged. No code change in this record.
