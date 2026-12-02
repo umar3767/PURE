@@ -39,7 +39,7 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
             }
             val bitmap=Bitmap.createBitmap(root.width,root.height,Bitmap.Config.ARGB_8888)
             root.draw(Canvas(bitmap))
-            val dir=File(activity.getExternalFilesDir(null),"qa").apply {mkdirs()}
+            val dir=File(activity.filesDir,"qa").apply {mkdirs()}
             File(dir,"$name.png").outputStream().use {bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
             bitmap.recycle()
         }
@@ -102,5 +102,39 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
         CandidateDatabase(context).use {db -> try {db.load(701,Action.PREVIEW)} catch(_:Exception) {rejected=true}}
         assertTrue(rejected)
         dbFile.delete()
+    }
+
+    fun testPageRollbackAndUnsupportedSchema() {
+        val context=instrumentation.targetContext
+        val dbFile=File(context.noBackupFilesDir,"pure-v2.db")
+        check(dbFile.delete() || !dbFile.exists())
+        try {
+            CandidateDatabase(context).use { db ->
+                db.save(803,Action.PREVIEW,Saved(Checkpoint(10,setOf(123)),null))
+            }
+            SQLiteDatabase.openDatabase(dbFile.path,null,SQLiteDatabase.OPEN_READWRITE).use { db ->
+                db.execSQL("CREATE TRIGGER qa_reject_state BEFORE INSERT ON records WHEN NEW.category='state' BEGIN SELECT RAISE(ABORT,'synthetic write failure'); END")
+            }
+            CandidateDatabase(context).use { db ->
+                db.stage(803,ChatRef(123,"",ChatKind.PRIVATE),ScanMessage(456,11,0,"synthetic"))
+                var rejected=false
+                try { db.save(803,Action.PREVIEW,Saved(Checkpoint(11,setOf(123)),null)) }
+                catch (_: Exception) { rejected=true }
+                assertTrue("Injected checkpoint failure must propagate",rejected)
+                assertTrue("Candidate transaction must roll back",db.candidates(803).isEmpty())
+                assertEquals(10L,db.load(803,Action.PREVIEW).success!!.time)
+            }
+            SQLiteDatabase.openDatabase(dbFile.path,null,SQLiteDatabase.OPEN_READWRITE).use { db ->
+                db.version=99
+            }
+            var unsupported=false
+            try { CandidateDatabase(context).use { } } catch (_: IllegalArgumentException) { unsupported=true }
+            assertTrue("Unknown schema must fail closed",unsupported)
+            SQLiteDatabase.openDatabase(dbFile.path,null,SQLiteDatabase.OPEN_READWRITE).use { db ->
+                assertEquals(99,db.version)
+            }
+        } finally {
+            dbFile.delete()
+        }
     }
 }

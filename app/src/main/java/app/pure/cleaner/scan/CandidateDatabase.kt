@@ -22,12 +22,30 @@ class CandidateDatabase(context: Context) : ScanStore, CandidateStore, AutoClose
     /** Updated only after a successful page transaction. Includes quarantined rows. */
     fun committedCandidateTotal():Long = checkNotNull(committedTotal)
     init {
-        db.execSQL("PRAGMA secure_delete=ON")
-        db.execSQL("PRAGMA synchronous=FULL")
-        db.execSQL("CREATE TABLE IF NOT EXISTS records (token TEXT PRIMARY KEY, owner TEXT NOT NULL, category TEXT NOT NULL, payload BLOB NOT NULL)")
-        db.execSQL("CREATE INDEX IF NOT EXISTS by_owner ON records(owner,category)")
-        require(db.version in 0..1) { "STORE_VERSION" }
-        db.version = 1
+        try {
+            require(db.version in 0..1) { "STORE_VERSION" }
+            // secure_delete assignment returns a row, unlike ordinary DDL.
+            // Android execSQL rejects statements that return result rows.
+            db.rawQuery("PRAGMA secure_delete=ON", null).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getInt(0) == 1) { "STORE_SECURE_DELETE" }
+            }
+            db.execSQL("PRAGMA synchronous=FULL")
+            db.rawQuery("PRAGMA synchronous", null).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getInt(0) >= 2) { "STORE_SYNC" }
+            }
+            db.beginTransaction()
+            try {
+                db.execSQL("CREATE TABLE IF NOT EXISTS records (token TEXT PRIMARY KEY, owner TEXT NOT NULL, category TEXT NOT NULL, payload BLOB NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS by_owner ON records(owner,category)")
+                if (db.version == 0) db.version = 1
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        } catch (e: Exception) {
+            db.close()
+            throw e
+        }
     }
     private fun owner(account: Long) = secure.token("account:$account")
     private fun key(account: Long, chat: Long, message: Long) = secure.token("candidate:$account:$chat:$message")

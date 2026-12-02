@@ -27,3 +27,9 @@ Baseline source: de9332168fb4dc922f781c74272e8ed7ca8d2a36.
 - PASS: compile, 53 JVM tests, both lint tasks, source and upgrade audit; KVM permissions and initial boot.
 - BLOCKED: guest lost Android system services after reporting boot complete. No compatible device; no instrumentation assertions executed. Native verification/publication/signing steps skipped.
 - FIX PENDING: updated emulator image/renderer and readiness gate; precompile synthetic APKs outside emulator runtime; diagnostic artifacts on failure. No assertions or release gates relaxed. Real-account and same-key upgrade remain unverified.
+
+## CI 46812520759 (b67a2ac)
+- PASS: 53 JVM tests, compile and both lint tasks, source/upgrade audit, synthetic APK build, API 35 emulator boot and readiness.
+- PASS: testScreensAndRealCyrillicFont on first 320x568 configuration (only one of two instrumentation tests failed).
+- FAIL: testEncryptedQueueMigrationIsolationAndCorruption; Android SQLite rejects a result-producing statement via execSQL. CandidateDatabase secure_delete assignment now uses rawQuery, verifies security/durability PRAGMAs and initializes schema transactionally. Added rollback/unsupported-version regression. Pending re-run; all previous assertions retained.
+- NOT RUN: remaining device configurations, post-device native alignment, APK artifacts/signing, actual same-key update and live Telegram.

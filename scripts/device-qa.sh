@@ -48,10 +48,15 @@ for spec in '320 568 1.0' '360 640 1.0' '393 873 1.0' '640 360 1.3'; do
   adb shell wm size "${width}x${height}"
   adb shell settings put system font_scale "$scale"
   wait_ready
+  # Delete only test screenshots on the disposable synthetic device.
+  if adb shell pm path app.pure.cleaner | grep -q '^package:'; then
+    adb shell run-as app.pure.cleaner rm -rf files/qa
+  fi
   gradle --no-daemon --max-workers=2 -Psynthetic :app:connectedSyntheticAndroidTest
-  mkdir -p "app/build/synthetic-screenshots/${width}x${height}-${scale}"
-  adb pull /sdcard/Android/data/app.pure.cleaner/files/qa "app/build/synthetic-screenshots/${width}x${height}-${scale}/"
+  out="app/build/synthetic-screenshots/${width}x${height}-${scale}/qa"
+  mkdir -p "$out"
   for screen in HOME SCAN RESULT DELETE_PROGRESS DELETE_RESULT; do
-    test -s "app/build/synthetic-screenshots/${width}x${height}-${scale}/qa/$screen.png"
+    adb exec-out run-as app.pure.cleaner cat "files/qa/$screen.png" > "$out/$screen.png"
+    python3 -c 'import sys; assert open(sys.argv[1],"rb").read(8)==b"\x89PNG\r\n\x1a\n"' "$out/$screen.png"
   done
 done
