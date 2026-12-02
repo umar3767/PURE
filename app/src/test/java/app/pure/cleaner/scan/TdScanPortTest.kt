@@ -212,4 +212,29 @@ class TdScanPortTest {
             fail("Stop not respected")
         } catch(_:ScanStopped) {}
     }
+    @Test fun candidateDeletionChecksFingerprintVersionAndNeverReadsHistory() {
+        for(case in 0..5) {
+            val stop=StopToken();var mutations=0;var intents=0
+            val port=TdScanPort({q,m ->
+                assertFalse(q is TdApi.GetChatHistory)
+                when(q) {
+                    is TdApi.GetMe -> TdApi.User().apply {id=1}
+                    is TdApi.GetChat -> chat(channel=case==3)
+                    is TdApi.GetMessage -> message(edited=if(case==2) 7 else 0)
+                    is TdApi.GetMessageProperties -> props(case!=4)
+                    is TdApi.DeleteMessages -> {
+                        assertTrue(m);assertEquals(1,intents);mutations++;assertTrue(q.revoke)
+                        if(case==5) TdApi.Error(403,"synthetic refusal") else TdApi.Ok()
+                    }
+                    else -> error("Unexpected request")
+                }
+            },stop)
+            port.authorizeCleanup(setOf(ChatKind.PRIVATE))
+            val c=Candidate(1,10,101,ChatKind.PRIVATE,800,0,if(case==1) "different" else "protected","run")
+            val r=port.deleteCandidate(c,{"protected"}) {intents++}
+            assertEquals(if(case==0) Removal.DELETED else if(case in listOf(1,2)) Removal.CHANGED else Removal.FORBIDDEN,r)
+            assertEquals(if(case in listOf(0,5)) 1 else 0,mutations)
+        }
+    }
+
 }

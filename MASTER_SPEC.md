@@ -1,10 +1,10 @@
-# PURE — утверждённая спецификация
-Android APK, Kotlin, нативный Android UI, TDLib. Без сервера, платного ИИ, рекламы, аналитики, фоновой работы.
-## UX
-Чёрный фон #000000, белый моноширинный текст, терминальный стиль. Авторизация Telegram один раз. Главный экран: статус подключения, последняя успешная проверка. До первой успешной полной очистки доступна только полная очистка; затем две кнопки: быстрая и полная. Никаких команд вручную. Перед каждой необратимой очисткой явное подтверждение с указанием области. Экран процесса: реальные события, текущий чат, проверено, удалено, пропущено, ошибки, остановка. Не выводить содержимое сообщений. Процент только при достоверном знаменателе. Итоговый экран и возврат домой.
-## Очистка
-Все доступные облачные чаты, кроме каналов, включая архив, входящие и исходящие сообщения, текст и подписи, изменения. Русский мат, транслит, сокращения, искажения, смешение алфавитов, оскорбления и непристойные намёки. Максимальная строгость; ложные срабатывания возможны. Локальный словарь и нормализация, без передачи текста третьим сторонам. Не анализировать содержимое медиа. Каналы (ChatTypeSupergroup.isChannel=true) полностью исключаются до загрузки истории при полной, быстрой и возобновлённой проверке; группы и супергруппы не исключаются этим правилом.
-## Инвариант безопасности
-Изменение владельца от 2026-12-01: удалять целое сообщение ДЛЯ ВСЕХ участников с явным подтверждением каждого запуска. Только личные чаты, обычные группы и супергруппы; проверять canBeDeletedForAllUsers для каждого сообщения и использовать revoke=true. При отсутствии права не удалять даже локально. По уточнению владельца RC5: обязательные тестовые маркеры в пользовательском интерфейсе удалены. Очистка доступна сразу после входа, с явным подтверждением каждого запуска. Автоматические тесты сохраняются; проверка на тестовых аккаунтах рекомендуется перед реальным массовым удалением. Старые контрольные точки очистки не переносить. При неопределённости пропускать. Секретные чаты другой сессии недоступны. Удаление необратимо.
-## Надёжность
-Пагинация истории, дедупликация, ограниченные пакеты, обработка rate limits, отмена, сохранение контрольных точек. Счётчик удалений только после подтверждения API. Быстрый режим использует устойчивые контрольные точки и доступные обновления; если полноту изменений нельзя гарантировать, сообщить об этом и предложить полную проверку. Не продвигать контрольную точку при незавершённой обработке. Не хранить тексты сообщений в логах. Сессии и credentials только в защищённом локальном хранилище; никогда в Git.
+# PURE — current approved specification
+The full owner-approved specification is [PURE_2_MASTER.md](PURE_2_MASTER.md). It supersedes historical 1.x user flows.
+
+Native Kotlin Android, app.pure.cleaner, existing TDLib pin and ARM64, no server/analytics/media analysis. Russian strict filter and local session confidentiality remain mandatory.
+
+HOME has only Full and Quick read-only checks. Quick requires successful new-format Full for this account. Check results persist protected candidates; Delete found operates on an explicitly confirmed immutable snapshot, without history rescan. Only private/basic-group/supergroup messages with fresh canBeDeletedForAllUsers may be deleted, one message per revoke=true call. Channels/secret/unknown excluded before history and deletion. No local-only fallback, chat deletion, message edits, automatic/background deletion or mutation retries after uncertainty.
+
+PRECISION monochrome, original Terminus glyphs, MONOGRAM icon, PARTICLES home and MATRIX CORE activity. No version, old modes, chat contents or scroll containers in UI. Consent each time; partial and uncertain outcomes remain explicit. Never publish credentials, sessions or message contents. FLAG_SECURE, backup off and cleartext off remain required.
+
+Release gate and actual evidence: PURE_2_QA.md. A build is not proof of real Telegram behavior, safe upgrade or owner signing.

@@ -71,7 +71,7 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
             port.onDiscovery { n -> event(ScanEvent("DISCOVERY",counts,code=n.toString())) }
             // Only explicitly authorized supported types enter cleanup.
             val chats = port.chats().filter { chat -> when(action) {
-                Action.PREVIEW -> chat.kind != ChatKind.CHANNEL
+                Action.PREVIEW -> chat.kind in DeletePolicy.supportedKinds
                 Action.PREVIEW_PRIVATE -> chat.kind == ChatKind.PRIVATE
                 Action.CLEAN_ALL -> chat.kind in cleanKinds && chat.kind in DeletePolicy.supportedKinds
             } }.distinctBy { it.id }
@@ -118,6 +118,7 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
                             Removal.FORBIDDEN, Removal.CHANGED -> counts.copy(skipped = counts.skipped + 1)
                         }
                     }
+                    persist() // Candidates and page progress commit together before presentation.
                     val tick = System.nanoTime()
                     if (lastUi==0L || tick-lastUi >= 200_000_000L || page.size < 100) {
                         event(ScanEvent("PAGE", counts, chat.title))
@@ -168,6 +169,12 @@ class ScanEngine(private val port: ScanPort, private val store: ScanStore,
             val result = page(chat, anchor)
             if (result.isNotEmpty()) return result
         }
-        return emptyList()
+        // Probe strictly below an inclusive anchor. Repeated anchor alone is not proof of EOF.
+        if(anchor <= 1L) return emptyList()
+        stop.check()
+        val raw=port.history(chat,anchor-1,100)
+        if(raw.any {it.id<=0 || it.id>=anchor} || raw.zipWithNext().any {(a,b)->a.id<b.id})
+            throw ScanFailure("HISTORY_NO_PROGRESS")
+        return raw.distinctBy {it.id}
     }
 }

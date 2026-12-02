@@ -28,3 +28,12 @@ manifest = (root / "app/src/main/AndroidManifest.xml").read_text()
 assert 'android:allowBackup="false"' in manifest
 assert 'android:usesCleartextTraffic="false"' in manifest
 print("Source regression guards passed: tracked file types, hardcoded credential patterns, deletion call sites, logging, manifest.")
+ui=(src/'app/pure/cleaner/MainActivity.kt').read_text()
+assert 'ScrollView(' not in ui and 'NestedScrollView(' not in ui
+assert 'Полная очистка' not in ui and 'PREVIEW_PRIVATE' not in ui
+assert 'FLAG_SECURE' in ui
+queue=(src/'app/pure/cleaner/scan/Candidate.kt').read_text()
+assert 'GetChatHistory' not in queue
+assert 'IN_FLIGHT' in queue and 'UNCONFIRMED' in queue
+assert (root/'app/src/main/res/font/terminus.ttf').stat().st_size > 1000
+print('2.0 UI, candidate-intent and local-font guards passed.')

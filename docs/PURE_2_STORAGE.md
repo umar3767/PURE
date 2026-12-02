@@ -1,0 +1,13 @@
+# PURE 2.0 data boundary
+
+RC7 `encrypted_local`, AES alias `pure.local.v1`, credentials, database encryption key and `noBackupFilesDir/tdlib` remain intact. The idempotent migration creates `noBackupFilesDir/pure-v2.db`; old PREVIEW/CLEAN_ALL/PREVIEW_PRIVATE checkpoints cannot unlock QUICK. The new full checkpoint must exist. No session reset or key rotation occurs.
+
+SQLite FULL synchronous transactions commit each completed page's AEAD candidate records and checkpoint together. Successful watermark is written only after the last successful page/chat, and never after a stop, read failure or storage failure. A crash rolls back an incomplete transaction. Incomplete chats restart at their head; finished chats are rescanned for changes after the original run start minus five seconds. QUICK still traverses history to find old edits. IDs alone never prove a time boundary.
+
+AES/GCM uses Android Keystore `pure.local.v1`, fresh random IV per record and the opaque row token as AAD. HMAC-SHA256 uses separate non-exportable alias `pure.candidates.hmac.v2`, with domain-separated input for account/row/content. SQLite exposes only pseudorandom row/account tokens and category; record size, count and access patterns remain observable to an attacker who already has access to the app sandbox. Text is never persisted. Corrupt AEAD/JSON/versions fail closed. SQLite is in the no-backup directory, manifest disallows backup. Completed candidate records are deleted with secure_delete; this is not a claim of physical flash erasure. Uncertain intents retain minimal encrypted metadata for diagnosis and never silently re-enter the queue.
+
+Consent is an in-memory immutable list of exact candidate records, checked against account and current database before deletion. It is never persisted. Every request rechecks account, chat, content/editDate/date, filter and fresh Telegram permission. Gateway grants one exact message mutation only, with revoke=true. DELETE forbids GetChatHistory. Intent is committed before send; only Ok counts as deleted. Crash after intent, timeout or lost acknowledgement quarantines the record. No automatic mutation retry.
+
+History contract verified against `td/generate/scheme/td_api.tl` at c8828d50f5eac2fc7089ce1089d7ce9095c61b5e: descending IDs, inclusive offset 0, short pages allowed. After no-progress probes, query strictly below the inclusive anchor rather than infer completion from a repeated cursor. Invalid order/cursor remains an error.
+
+Queue bound: 100,000 records/account, at most one page (100) staged, logs at most four visible lines. Exceeding the queue bound rolls back the page/checkpoint and reports QUEUE_LIMIT; it cannot falsely complete. Delete consent holds metadata for at most this bound, not message contents.

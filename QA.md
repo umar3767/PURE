@@ -89,3 +89,6 @@ Previous local-only tests are historical evidence, NOT valid for RC4. New policy
 
 ## RC7 hardening
 - [ ] Stress projection 10,003 frames, 10,000 seeded terminal event deltas, time boundaries; compile/lint/audit; source compatibility comparison against RC5. Stop ticker on page change and activity stop; guard late result callbacks. Actual Android UI, live Telegram and matching-certificate update remain unverified.
+
+## PURE 2.0
+Current acceptance matrix and actual verification: PURE_2_QA.md. Prior local-only/marker/cleanup UI notes above are historical and superseded by PURE_2_MASTER.md. Existing automated regressions are retained.

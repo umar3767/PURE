@@ -27,7 +27,7 @@ class TelegramGateway(
     @Volatile private var closed = false
     private val scanBusy = AtomicBoolean(false)
     @Volatile private var activeStop: StopToken? = null
-    data class HomeState(val preview: Saved, val clean: Saved, val privatePreview: Saved)
+    data class HomeState(val preview: Saved, val consent: DeleteConsent, val result: ScanResult?, val uncertain: Long)
     @Volatile var ready = false
         private set
     fun start() {
@@ -59,7 +59,7 @@ class TelegramGateway(
                     systemLanguageCode = "ru"
                     deviceModel = Build.MODEL
                     systemVersion = Build.VERSION.RELEASE
-                    applicationVersion = "1.1.1"
+                    applicationVersion = "2.0.0"
                 }
                 send(p) { if (it is TdApi.Error) onError("Параметры TDLib: код ${it.code}") }
             } catch (_: Exception) { onError("Ошибка локального хранилища") }
@@ -117,53 +117,86 @@ class TelegramGateway(
     }
     fun homeState(done: (HomeState?) -> Unit) {
         if (!ready || closed || !scanBusy.compareAndSet(false,true)) { done(null); return }
-        val stop = StopToken()
-        activeStop = stop
+        val stop = StopToken(); activeStop = stop
         Thread {
             val saved = try {
-                val port = TdScanPort({ q,m -> scanRequest(q,m,stop) },stop) { discoveredChats[it] }
+                val port = TdScanPort({ q,m -> if(m) throw ScanFailure("PREVIEW_MUTATION") else scanRequest(q,false,stop) },stop) { discoveredChats[it] }
                 val account=port.accountId()
-                val secure=SecureStore(app)
-                val store=EncryptedScanStore(secure)
-                HomeState(store.load(account,Action.PREVIEW),store.load(account,Action.CLEAN_ALL),store.load(account,Action.PREVIEW_PRIVATE))
+                CandidateDatabase(app).use { db ->
+                    HomeState(db.load(account,Action.PREVIEW),DeleteConsent(account,db.candidates(account).toList()),db.result(account),db.uncertain(account))
+                }
             } catch (_: Exception) { null }
-            activeStop = null
-            scanBusy.set(false)
+            activeStop=null; scanBusy.set(false)
             main.post { if (!closed) done(saved) }
         }.start()
     }
-    fun startScan(mode: ScanMode, action:Action, resume: Boolean, confirmed:Boolean, event: (ScanEvent)->Unit, done: (ScanResult)->Unit): StopToken? {
-        if(action==Action.CLEAN_ALL && !confirmed) return null
+    fun startScan(mode: ScanMode, resume: Boolean, event: (ScanEvent)->Unit, done: (ScanResult)->Unit): StopToken? {
         if (!ready || closed || !scanBusy.compareAndSet(false,true)) return null
-        val stop = StopToken()
-        activeStop = stop
+        val stop=StopToken(); activeStop=stop
         Thread {
-            val result = try {
-                val secure=SecureStore(app)
-                val port = TdScanPort({ q,m ->
-                    if(m && action!=Action.CLEAN_ALL) throw ScanFailure("PREVIEW_MUTATION")
-                    // Defense in depth: all scan mutations must be single revoke-for-all deletions.
-                    if(m && (q !is TdApi.DeleteMessages || !q.revoke || q.messageIds.size!=1))
-                        throw ScanFailure("UNSAFE_MUTATION")
-                    scanRequest(q,m,stop)
-                },stop) { discoveredChats[it] }
-                val account=port.accountId()
-                val scope=if(action==Action.CLEAN_ALL && confirmed) DeletePolicy.supportedKinds else emptySet()
-                port.authorizeCleanup(scope)
-                val guarded=object:ScanPort by port {
-                    override fun accountId():Long {
-                        if(port.accountId()!=account) throw ScanFailure("ACCOUNT_CHANGED")
-                        return account
+            val result=try {
+                CandidateDatabase(app).use { db ->
+                    val port=TdScanPort({ q,m ->
+                        if(m || q is TdApi.DeleteMessages) throw ScanFailure("PREVIEW_MUTATION")
+                        scanRequest(q,false,stop)
+                    },stop) { discoveredChats[it] }
+                    val account=port.accountId()
+                    val discovery=object:ScanPort by port {
+                        override fun accountId():Long {
+                            if(port.accountId()!=account) throw ScanFailure("ACCOUNT_CHANGED")
+                            return account
+                        }
+                        override fun remove(chat:ChatRef,message:ScanMessage,action:Action,stop:StopToken):Removal {
+                            check(action==Action.PREVIEW); stop.check()
+                            db.stage(account,chat,message)
+                            return Removal.WOULD_DELETE
+                        }
                     }
+                    val r=ScanEngine(discovery,db).run(mode,Action.PREVIEW,resume,stop) { e ->
+                        main.post { if(!closed) event(e.copy(title=null)) }
+                    }
+                    val saved=r.copy(counts=r.counts.copy(matched=db.candidates(account).size.toLong()))
+                    db.saveResult(account,saved)
+                    saved
                 }
-                ScanEngine(guarded,EncryptedScanStore(secure),scope).run(mode,action,resume,stop) { e ->
-                    main.post { if (!closed) event(e) }
+            } catch(e:ScanFailure) { ScanResult(Outcome.FAILED,Counts(),e.code) }
+            catch(_:Exception) { ScanResult(Outcome.FAILED,Counts(),"STORE_ERROR") }
+            activeStop=null; scanBusy.set(false)
+            main.post { if(!closed) done(result) }
+        }.start()
+        return stop
+    }
+    fun startDelete(consent:DeleteConsent,event:(DeleteResult)->Unit,done:(DeleteResult)->Unit):StopToken? {
+        if(!ready || closed || !scanBusy.compareAndSet(false,true)) return null
+        val immutable=consent.copy(candidates=consent.candidates.toList())
+        val stop=StopToken(); activeStop=stop
+        Thread {
+            val result=try {
+                CandidateDatabase(app).use { db ->
+                    var authorized:Candidate?=null
+                    val port=TdScanPort({ q,m ->
+                        if(m) {
+                            val c=authorized ?: throw ScanFailure("CONSENT_REQUIRED")
+                            if(q !is TdApi.DeleteMessages || !q.revoke || q.chatId!=c.chat ||
+                                q.messageIds.size!=1 || q.messageIds[0]!=c.message || c.account!=immutable.account)
+                                throw ScanFailure("UNSAFE_MUTATION")
+                            authorized=null // Single-use grant, even on timeout.
+                        } else if(q is TdApi.GetChatHistory || q is TdApi.DeleteMessages) throw ScanFailure("DELETE_PROTOCOL")
+                        scanRequest(q,m,stop)
+                    },stop)
+                    port.authorizeCleanup(DeletePolicy.supportedKinds)
+                    val deletion=object:CandidatePort {
+                        override fun account()=port.accountId()
+                        override fun delete(candidate:Candidate,beforeSend:()->Unit):Removal =
+                            port.deleteCandidate(candidate,db::fingerprint) {
+                                beforeSend(); authorized=candidate
+                            }
+                    }
+                    CandidateDeletion(deletion,db).run(immutable,stop) { e -> main.post { if(!closed) event(e) } }
                 }
-            } catch (e:ScanFailure) { ScanResult(Outcome.FAILED,Counts(),e.code) }
-            catch (_: Exception) { ScanResult(Outcome.FAILED,Counts(),"INTERNAL") }
-            activeStop = null
-            scanBusy.set(false)
-            main.post { if (!closed) done(result) }
+            } catch(_:Exception) { DeleteResult(Outcome.FAILED,errors=1,code="STORE_ERROR") }
+            activeStop=null; scanBusy.set(false)
+            main.post { if(!closed) done(result) }
         }.start()
         return stop
     }

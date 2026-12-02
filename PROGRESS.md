@@ -16,3 +16,6 @@ RC4 CI 46625693511 successful. Owner requests direct cleanup without manual test
 RC5 CI passed 46626783012. RC6 UI-only polish: Canvas perspective wireframe, activity indicator, elapsed real time, bounded event deltas, result panel. App ID and storage schema unchanged; versionCode 11. Stable signed release remains conditional on owner secrets. CI pending.
 
 RC7 review: cancel terminal callbacks when leaving page or stopping activity; narrow-screen core height; bounded bar geometry; projection and terminal event stress tests; byte-for-byte RC5 non-UI compatibility guard. CI pending; owner signing remains unconfigured.
+
+## PURE 2.0
+Owner approved full-cycle specification supersedes previous stage gates and old cleanup flows. Implementation and current evidence are tracked in PURE_2_PROGRESS.md and PURE_2_QA.md. Do not interpret historical RC notes as current completion or production signing evidence.

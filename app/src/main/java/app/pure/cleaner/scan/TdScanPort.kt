@@ -55,7 +55,7 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
             val c = cachedChat(id) ?: typed<TdApi.Chat>(TdApi.GetChat(id))
             if(c.id!=id) throw ScanFailure("CHAT_ID")
             val type = kind(c)
-            if (type == ChatKind.CHANNEL) null else ChatRef(c.id,c.title,type)
+            if (type !in DeletePolicy.supportedKinds) null else ChatRef(c.id,c.title,type)
         }
     }
     private fun text(c: TdApi.MessageContent): String? = when(c) {
@@ -71,7 +71,7 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
     }
     override fun history(chat: ChatRef, anchor: Long, limit: Int): List<ScanMessage> {
         // Defensive guard: even a caller bypassing ScanEngine must not load channel history.
-        if (chat.kind == ChatKind.CHANNEL) throw ScanFailure("CHANNEL_EXCLUDED")
+        if (chat.kind !in DeletePolicy.supportedKinds) throw ScanFailure("CHANNEL_EXCLUDED")
         stop.check()
         val result=try {
             request(TdApi.GetChatHistory(chat.id,anchor,0,limit,false),false)
@@ -107,7 +107,21 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
         if(r is TdApi.Error) throw ScanFailure("GetMessage_TD_"+r.code)
         return r as? TdApi.Message ?: throw ScanFailure("TD_RESPONSE")
     }
-    override fun remove(chat: ChatRef, message: ScanMessage, action: Action, stop: StopToken): Removal {
+    fun deleteCandidate(candidate: Candidate, fingerprint: (String) -> String, beforeSend: () -> Unit): Removal {
+        if (accountId() != candidate.account) throw ScanFailure("ACCOUNT_CHANGED")
+        val chat = typed<TdApi.Chat>(TdApi.GetChat(candidate.chat))
+        if (chat.id != candidate.chat) throw ScanFailure("CHAT_ID")
+        if (kind(chat) != candidate.kind || kind(chat) !in DeletePolicy.supportedKinds) return Removal.FORBIDDEN
+        val m = readMessage(candidate.chat,candidate.message) ?: return Removal.CHANGED
+        if (m.id != candidate.message || m.chatId != candidate.chat) throw ScanFailure("MESSAGE_ID")
+        val content = text(m.content) ?: return Removal.CHANGED
+        if (m.date.toLong()!=candidate.date || m.editDate.toLong()!=candidate.edited || fingerprint(content)!=candidate.fingerprint)
+            return Removal.CHANGED
+        return removeChecked(ChatRef(chat.id,"",kind(chat)),ScanMessage(m.id,m.date.toLong(),m.editDate.toLong(),content),Action.CLEAN_ALL,stop,beforeSend)
+    }
+    override fun remove(chat: ChatRef, message: ScanMessage, action: Action, stop: StopToken): Removal =
+        removeChecked(chat,message,action,stop) {}
+    private fun removeChecked(chat: ChatRef, message: ScanMessage, action: Action, stop: StopToken, beforeSend: () -> Unit): Removal {
         stop.check()
         if (chat.kind !in DeletePolicy.supportedKinds) return Removal.FORBIDDEN
         // Preview counts candidates, not confirmed rights; never make per-message network requests.
@@ -120,7 +134,7 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
         val m=response
         if (m.id != message.id || m.chatId != chat.id) throw ScanFailure("MESSAGE_ID")
         val value = text(m.content)
-        if (value.isNullOrBlank() || value != message.text || m.editDate.toLong()!=message.edited || !RussianFilter.inspect(value).reject) return Removal.CHANGED
+        if (value.isNullOrBlank() || value != message.text || m.editDate.toLong()!=message.edited || m.date.toLong()!=message.date || !RussianFilter.inspect(value).reject) return Removal.CHANGED
         val properties = request(TdApi.GetMessageProperties(chat.id,message.id),false)
         stop.check()
         if(properties is TdApi.Error && properties.code in listOf(400,403,404)) return Removal.FORBIDDEN
@@ -130,7 +144,9 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
             return Removal.FORBIDDEN
         stop.check()
         // A mutation is never retried after a timeout or uncertain response.
+        beforeSend()
         val result = request(TdApi.DeleteMessages(chat.id,longArrayOf(message.id),true),true)
+        if (result is TdApi.Error && result.code in 400..499) return Removal.FORBIDDEN
         if (result !is TdApi.Ok) throw ScanFailure("DELETE_UNCONFIRMED")
         return Removal.DELETED
     }

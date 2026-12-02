@@ -56,15 +56,27 @@ jobs:
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
       - name: Static analysis
         run: gradle --no-daemon :app:lintDebug :app:lintRelease
+      - name: Synthetic Android device QA
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: default
+          disable-animations: true
+          script: |
+            bash scripts/device-qa.sh
       - name: Upload diagnostic reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: PURE-1.2.1-rc7-qa
+          name: PURE-2.0.0-qa
           path: |
             app/build/reports/lint-results-debug.*
             app/build/reports/lint-results-release.*
             app/build/test-results/testDebugUnitTest/*.xml
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            app/build/synthetic-screenshots/
           if-no-files-found: ignore
       - name: Verify APK native library
         run: unzip -l app/build/outputs/apk/debug/app-debug.apk | grep 'lib/arm64-v8a/libtdjni.so'
@@ -74,7 +86,7 @@ jobs:
           python3 scripts/check-elf.py app/build/outputs/apk/release/app-release-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: PURE-1.2.1-rc7-debug
+          name: PURE-2.0.0-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -98,18 +110,18 @@ jobs:
           printf '%s' "$PURE_KEYSTORE_B64" | base64 -d > "$ks"
           mkdir -p signed
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$signer" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias pure --ks-pass env:PURE_KEYSTORE_PASSWORD --key-pass env:PURE_KEYSTORE_PASSWORD --out signed/PURE-1.2.1-rc7.apk app/build/outputs/apk/release/app-release-unsigned.apk
-          "$signer" verify --verbose --print-certs signed/PURE-1.2.1-rc7.apk > signed/certificate.txt
+          "$signer" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias pure --ks-pass env:PURE_KEYSTORE_PASSWORD --key-pass env:PURE_KEYSTORE_PASSWORD --out signed/PURE-2.0.0.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$signer" verify --verbose --print-certs signed/PURE-2.0.0.apk > signed/certificate.txt
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' signed/certificate.txt | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           expected="$(printf '%s' "$PURE_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           test "$actual" = "$expected"
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 signed/PURE-1.2.1-rc7.apk
-          (cd signed && sha256sum PURE-1.2.1-rc7.apk > SHA256SUMS)
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 signed/PURE-2.0.0.apk
+          (cd signed && sha256sum PURE-2.0.0.apk > SHA256SUMS)
           echo "signed=true" >> "$GITHUB_OUTPUT"
       - name: Publish stable signed candidate
         if: steps.signing.outputs.signed == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: PURE-1.2.1-rc7-signed
+          name: PURE-2.0.0-signed
           path: signed/
           if-no-files-found: error
