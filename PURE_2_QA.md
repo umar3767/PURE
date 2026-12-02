@@ -11,3 +11,8 @@ Baseline source: de9332168fb4dc922f781c74272e8ed7ca8d2a36.
 - FIXED: local runtime was JRE-only; installed JDK17. Used system CA trust for proxied Gradle (TLS remains verified).
 - FIX IN VERIFICATION: Android instrumentation requires legacy platform test libraries, explicit useLibrary added.
 - BLOCKED locally: no /dev/kvm; software emulator refuses userdata creation (requires 7372.80 MB, available ~2790 MB even after sparse-image reclamation). CI emulator job added; actual CI status pending.
+
+## Resume audit
+- FAIL (previous commit 6b0542bb, run 46805929430): 52/53 JVM tests passed; benchmark baseline incompatible scope. Corrected fixture; rerun required.
+- PASS (previous CI): source safety and upgrade guards. Lint/device QA skipped after failed test.
+- Pending: new CI run, visual and migration device checks, permanent signing. No real-account verification.

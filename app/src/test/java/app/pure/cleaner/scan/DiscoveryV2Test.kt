@@ -6,11 +6,11 @@ import org.junit.Test
 
 class DiscoveryV2Test {
     @Test fun hundredThousandMessagesNoLossAndBoundedRequests() {
-        var calls=0;var saved=Saved();var matches=0
+        var calls=0;var saved=Saved();var matches=0;var includeExcluded=false
         val port=object:ScanPort {
             override fun accountId()=1L
             override fun serverTime()=1000L
-            override fun chats()=listOf(ChatRef(1,"",ChatKind.PRIVATE),ChatRef(2,"",ChatKind.SECRET),ChatRef(3,"",ChatKind.UNKNOWN))
+            override fun chats()=listOf(ChatRef(1,"",ChatKind.PRIVATE)) + if(includeExcluded) listOf(ChatRef(2,"",ChatKind.SECRET),ChatRef(3,"",ChatKind.UNKNOWN),ChatRef(4,"",ChatKind.CHANNEL)) else emptyList()
             override fun history(chat:ChatRef,anchor:Long,limit:Int):List<ScanMessage> {
                 assertEquals(1L,chat.id);calls++
                 val top=if(anchor==0L) 100000L else anchor
@@ -28,7 +28,8 @@ class DiscoveryV2Test {
         val baseline=BaselineScanEngine(port,store,reject={it=="bad"}).run(ScanMode.FULL,Action.PREVIEW,false,StopToken())
         val baselineMs=(System.nanoTime()-baselineStart)/1000000
         val baselineCalls=calls
-        saved=Saved();calls=0;matches=0
+        assertEquals(Outcome.DONE,baseline.outcome);assertEquals(100000L,baseline.counts.checked);assertEquals(10000,matches)
+        saved=Saved();calls=0;matches=0;includeExcluded=true
         val start=System.nanoTime()
         val r=ScanEngine(port,store,reject={it=="bad"}).run(ScanMode.FULL,Action.PREVIEW,false,StopToken())
         assertEquals(Outcome.DONE,r.outcome);assertEquals(100000L,r.counts.checked);assertEquals(10000,matches)

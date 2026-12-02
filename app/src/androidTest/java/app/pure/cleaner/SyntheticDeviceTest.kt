@@ -15,6 +15,11 @@ import java.io.File
 /** Runs only in clean synthetic emulator. No credentials, auth or mutation backend. */
 @Suppress("DEPRECATION")
 class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainActivity::class.java) {
+    override fun setUp() {
+        super.setUp()
+        // ActivityInstrumentationTestCase2 launches synchronously: initialize off the UI thread.
+        activity
+    }
     private fun invoke(name:String,vararg args:Any) {
         val method=MainActivity::class.java.declaredMethods.single {it.name==name}
         method.isAccessible=true;method.invoke(activity,*args)
@@ -78,7 +83,7 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
             val m=ScanMessage(456,10,0,"synthetic-private-content")
             db.stage(701,chat,m);db.stage(701,chat,m)
             db.save(701,Action.PREVIEW,Saved(Checkpoint(10,setOf(123)),null))
-            assertEquals(1,db.candidates(701).size);assertTrue(db.candidates(702).isEmpty())
+            assertEquals(1,db.candidates(701).size);assertEquals(1L,db.committedCandidateTotal());assertTrue(db.candidates(702).isEmpty())
             val c=db.candidates(701).single();db.update(c.copy(status="IN_FLIGHT"))
         }
         CandidateDatabase(context).use { db ->

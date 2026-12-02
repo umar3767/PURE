@@ -18,6 +18,9 @@ class CandidateDatabase(context: Context) : ScanStore, CandidateStore, AutoClose
     private val db = SQLiteDatabase.openOrCreateDatabase(File(context.noBackupFilesDir, "pure-v2.db"), null)
     private val staged = linkedMapOf<String, Candidate>()
     val run = UUID.randomUUID().toString()
+    private var committedTotal: Long? = null
+    /** Updated only after a successful page transaction. Includes quarantined rows. */
+    fun committedCandidateTotal():Long = checkNotNull(committedTotal)
     init {
         db.execSQL("PRAGMA secure_delete=ON")
         db.execSQL("PRAGMA synchronous=FULL")
@@ -100,15 +103,17 @@ class CandidateDatabase(context: Context) : ScanStore, CandidateStore, AutoClose
         val j=JSONObject().put("v",1).put("account",account)
         state.success?.let { j.put("success",JSONObject().put("time",it.time).put("chats",JSONArray(it.chats.toList()))) }
         state.pending?.let { j.put("pending",JSONObject().put("mode",it.mode.name).put("started",it.started).put("chats",JSONArray(it.finishedChats.toList())).put("checked",it.counts.checked).put("visited",it.counts.visited).put("matched",it.counts.matched).put("chatCount",it.counts.chats).put("errors",it.counts.errors)) }
+        var total=0L
         db.beginTransaction()
         try {
             for ((token,c) in staged) { check(c.account==account); put(token,account,"candidate",encode(c)) }
             db.rawQuery("SELECT COUNT(*) FROM records WHERE owner=? AND category='candidate'",arrayOf(owner(account))).use {
-                check(it.moveToFirst());if(it.getLong(0)>100000) throw ScanFailure("QUEUE_LIMIT")
+                check(it.moveToFirst());total=it.getLong(0);if(total>100000) throw ScanFailure("QUEUE_LIMIT")
             }
             put(stateKey(account),account,"state",j)
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        committedTotal=total
         staged.clear()
     }
     fun saveResult(account:Long, result:ScanResult) {

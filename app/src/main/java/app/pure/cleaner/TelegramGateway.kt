@@ -152,8 +152,11 @@ class TelegramGateway(
                             return Removal.WOULD_DELETE
                         }
                     }
+                    val quarantined=db.uncertain(account)
                     val r=ScanEngine(discovery,db).run(mode,Action.PREVIEW,resume,stop) { e ->
-                        main.post { if(!closed) event(e.copy(title=null)) }
+                        val unique=(db.committedCandidateTotal()-quarantined).coerceAtLeast(0)
+                        val actual=e.copy(title=null,counts=e.counts.copy(matched=unique))
+                        main.post { if(!closed) event(actual) }
                     }
                     val saved=r.copy(counts=r.counts.copy(matched=db.candidates(account).size.toLong()))
                     db.saveResult(account,saved)

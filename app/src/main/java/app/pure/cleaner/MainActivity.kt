@@ -248,7 +248,11 @@ class MainActivity : Activity() {
         val token=generation
         val log=label("",16)
         val lines=ArrayDeque<String>()
-        button("Остановить",fixed=true) { it.isEnabled=false;scanStop?.cancel();status.text="STOPPING" }
+        var previousMatches:Long?=null
+        log.maxLines=5
+        log.ellipsize=android.text.TextUtils.TruncateAt.END
+        log.visibility=if(resources.configuration.screenHeightDp<600 || resources.configuration.fontScale>1.3f) View.GONE else View.VISIBLE
+        button("Остановить",fixed=true) { it.isEnabled=false;stopTicker();scanStop?.cancel();status.text="STOPPING" }
         scanStop=gateway?.startScan(mode,resume,{ e ->
             if(token!=generation) return@startScan
             number.text="Проверено\n"+e.counts.checked
@@ -261,8 +265,11 @@ class MainActivity : Activity() {
                 "CHAT_ERROR","HISTORY_RETRY" -> "WARN "+(e.code ?: "READ_ERROR")
                 else -> null
             }
-            if(line!=null) { lines.addLast(line);while(lines.size>4) lines.removeFirst() }
-            log.text=lines.joinToString("\n")
+            if(line!=null) lines.addLast(line)
+            previousMatches?.let { if(e.counts.matched>it) lines.addLast("0x05 MATCH +"+(e.counts.matched-it)) }
+            previousMatches=e.counts.matched
+            while(lines.size>4) lines.removeFirst()
+            log.text=lines.joinToString("\n")+"\n> _"
             log.visibility=if(resources.configuration.screenHeightDp<600 || resources.configuration.fontScale>1.3f) View.GONE else View.VISIBLE
         },{ result ->
             if(token!=generation) return@startScan
@@ -278,7 +285,7 @@ class MainActivity : Activity() {
     }
     private fun scanResult(result:ScanResult,info:TelegramGateway.HomeState?) {
         val partial=result.outcome!=Outcome.DONE
-        val code=when {result.outcome==Outcome.STOPPED -> "STOP";partial && info?.consent?.candidates?.isNotEmpty()==true -> "PARTIAL";partial -> "ERROR";else -> "DONE"}
+        val code=when {info==null -> "ERROR";result.outcome==Outcome.STOPPED -> "STOP";partial && info?.consent?.candidates?.isNotEmpty()==true -> "PARTIAL";partial -> "ERROR";else -> "DONE"}
         page("[ $code ]","RESULT")
         consent=info?.consent
         label("Найдено "+(info?.consent?.candidates?.size ?: 0),32)
@@ -300,11 +307,23 @@ class MainActivity : Activity() {
         activePage="DELETE_PROGRESS"
         number.text="Удалено\n0"
         val token=generation
-        button("Остановить",fixed=true) {it.isEnabled=false;scanStop?.cancel();status.text="STOPPING"}
+        val log=label("",16)
+        log.maxLines=5;log.ellipsize=android.text.TextUtils.TruncateAt.END
+        log.visibility=if(resources.configuration.screenHeightDp<600 || resources.configuration.fontScale>1.3f) View.GONE else View.VISIBLE
+        val lines=ArrayDeque<String>()
+        var previous=DeleteResult(Outcome.DONE)
+        button("Остановить",fixed=true) {it.isEnabled=false;stopTicker();scanStop?.cancel();status.text="STOPPING"}
         scanStop=gateway?.startDelete(snapshot,{r ->
             if(token==generation) {
                 number.text="Удалено\n"+r.deleted
                 details.text="Пропущено "+r.skipped+"   Ошибки "+r.errors+"\nНе подтверждено "+r.unconfirmed
+                if(r.deleted>previous.deleted) lines.addLast("DELETE +"+(r.deleted-previous.deleted))
+                if(r.skipped>previous.skipped) lines.addLast("SKIP +"+(r.skipped-previous.skipped))
+                if(r.errors>previous.errors) lines.addLast("ERROR "+(r.code ?: "DELETE"))
+                if(r.unconfirmed>previous.unconfirmed) lines.addLast("UNCONFIRMED +"+(r.unconfirmed-previous.unconfirmed))
+                previous=r
+                while(lines.size>4) lines.removeFirst()
+                log.text=lines.joinToString("\n")+"\n> _"
             }
         },{r ->
             if(token==generation) {
@@ -327,7 +346,7 @@ class MainActivity : Activity() {
             scanStop?.cancel()
             return
         }
-        if(activePage=="RESULT") {home();return}
+        if(activePage=="RESULT" || activePage=="DELETE_RESULT") {home(false);return}
         super.onBackPressed()
     }
     override fun onStop(){confirmation?.dismiss();confirmation=null;consent=null;stopTicker();scanStop?.cancel();gateway?.stopForegroundWork();super.onStop()}
