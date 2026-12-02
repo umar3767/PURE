@@ -3,67 +3,130 @@ package app.pure.cleaner.ui
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.os.SystemClock
 import android.view.View
-import app.pure.cleaner.R
 import kotlin.math.*
 
-/** Precomputed Fibonacci sphere / deterministic decorative binary columns. No network data. */
-class PrecisionView(context:Context, private val matrix:Boolean=false):View(context) {
-    private val paint=Paint()
-    private val points=FloatArray(900*3)
-    private val zero=charArrayOf('0'); private val one=charArrayOf('1')
-    private val born=SystemClock.uptimeMillis()
-    private val frame=Runnable { invalidate() }
-    private var visible=false
+/** Decorative only: no operation data, text, progress percentage or input. */
+class PrecisionView(context: Context, private val paths: Boolean = false) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val curve = Path()
+    private val density = resources.displayMetrics.density
+    private val sphere = FloatArray(720 * 3)
+    private val projected = FloatArray(720 * 3)
+    private val xPath = Array(4) { DoubleArray(241) }
+    private val sinY = DoubleArray(241)
+    private val cosY = DoubleArray(241)
+    private val born = SystemClock.uptimeMillis()
+    private var running = true
+    private var shown = false
+    private val frame = Runnable { if (running && shown && isAttachedToWindow) invalidate() }
+
     init {
-        importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO
-        paint.typeface=resources.getFont(R.font.terminus)
-        for(i in 0 until 900) {
-            val y=1.0-2.0*(i+0.5)/900; val radius=sqrt(1-y*y); val angle=i*PI*(3-sqrt(5.0))
-            points[i*3]=(cos(angle)*radius).toFloat(); points[i*3+1]=y.toFloat();points[i*3+2]=(sin(angle)*radius).toFloat()
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        for (i in 0 until 720) {
+            val y = 1.0 - 2.0 * (i + .5) / 720
+            val radius = sqrt(1 - y * y)
+            val a = i * PI * (3 - sqrt(5.0))
+            sphere[i * 3] = (radius * cos(a)).toFloat()
+            sphere[i * 3 + 1] = y.toFloat()
+            sphere[i * 3 + 2] = (radius * sin(a)).toFloat()
+        }
+        for (j in 0..240) {
+            val a = j * 2 * PI / 240
+            sinY[j] = sin(2 * a); cosY[j] = cos(2 * a)
+            for (i in 0..3) xPath[i][j] = sin((if (i % 2 == 0) 3 else 2) * a + i * .52)
         }
     }
-    override fun onDraw(c:Canvas) {
-        val motion=ValueAnimator.areAnimatorsEnabled()
-        val t=if(motion) (SystemClock.uptimeMillis()-born)/1000.0 else 0.0
-        paint.style=Paint.Style.FILL
-        if(matrix) {
-            val cell=16*resources.displayMetrics.scaledDensity
-            paint.textSize=cell
-            val cols=(width/(cell*0.6f)).toInt(); val rows=(height/cell).toInt()+2
-            for(col in 0 until cols) {
-                val travel=(t*(10+col%7)*resources.displayMetrics.density).toFloat()
-                for(row in 0 until rows) {
-                    val shade=if((row+col*3)%13==0) 210 else 30+(row*17+col*23)%85
-                    paint.color=Color.rgb(shade,shade,shade)
-                    val y=(row*cell+travel)%(height+cell)
-                    c.drawText(if((row*7+col*11)%3==0) one else zero,0,1,col*cell*0.6f,y,paint)
+
+    fun setRunning(value: Boolean) {
+        running = value
+        removeCallbacks(frame)
+        invalidate()
+    }
+
+    private fun gray(value: Int) = 0xff000000.toInt() or (value shl 16) or (value shl 8) or value
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        removeCallbacks(frame)
+        if (width <= 0 || height <= 0) return
+        val animate = running && ValueAnimator.areAnimatorsEnabled()
+        val period = if (paths) 7200.0 else 9000.0
+        val phase = if (animate) ((SystemClock.uptimeMillis() - born) % period.toLong()) / period else 0.0
+        val t = phase * 2 * PI
+        val diameter = if (paths) minOf(184 * density, width * .56f, (height - 8 * density).coerceAtLeast(0f))
+            else minOf(184 * density, width * .49f, (height - 4 * density).coerceAtLeast(0f))
+        if (diameter < 12 * density) return
+        val cx = width / 2f
+        val cy = if (paths && height > diameter * 1.5f) (height * .6f).coerceAtMost(height - diameter / 2)
+            else height / 2f
+        val r = diameter / 2
+        if (paths) {
+            // Four intersecting Lissajous trajectories, exactly the approved PATHS concept.
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = .65f * density
+            for (i in 0..3) {
+                val angle = t + i * .36
+                val ca = cos(angle); val sa = sin(angle)
+                curve.rewind()
+                for (j in 0..240) {
+                    val x = cx + (r * .84 * xPath[i][j]).toFloat()
+                    val y = cy + (r * .84 * (sinY[j] * ca + cosY[j] * sa)).toFloat()
+                    if (j == 0) curve.moveTo(x, y) else curve.lineTo(x, y)
                 }
+                paint.color = gray(75 + i * 34)
+                canvas.drawPath(curve, paint)
+                val j = ((phase * 240 + i * 43).toInt()) % 240
+                paint.style = Paint.Style.FILL
+                paint.color = android.graphics.Color.WHITE
+                canvas.drawCircle(cx + (r * .84 * xPath[i][j]).toFloat(),
+                    cy + (r * .84 * (sinY[j] * ca + cosY[j] * sa)).toFloat(), 1.4f * density, paint)
+                paint.style = Paint.Style.STROKE
             }
         } else {
-            val a=t*0.18;val b=t*0.11+0.4; val ca=cos(a);val sa=sin(a);val cb=cos(b);val sb=sin(b)
-            val scale=min(width,height)*0.36*(1+0.025*sin(t*0.7))
-            for(i in 0 until 900) {
-                val x=points[i*3]*ca+points[i*3+2]*sa;val z=-points[i*3]*sa+points[i*3+2]*ca
-                val y=points[i*3+1]*cb-z*sb;val depth=points[i*3+1]*sb+z*cb
-                val perspective=3.8/(4.2-depth);val shade=(80+175*(depth+1)/2).toInt().coerceIn(0,255)
-                paint.color=Color.rgb(shade,shade,shade)
-                c.drawCircle((width/2+x*scale*perspective).toFloat(),(height/2+y*scale*perspective).toFloat(),((0.6+(depth+1)*0.4)*resources.displayMetrics.density).toFloat(),paint)
+            val a = t + .45; val b = .38 + .09 * sin(t)
+            val ca = cos(a); val sa = sin(a); val cb = cos(b); val sb = sin(b)
+            val breathing = 1 + .012 * sin(t)
+            // Small screens use half the samples; preserve the distribution and no per-frame allocations.
+            val stride = if (diameter / density < 100) 2 else 1
+            for (i in 0 until 720 step stride) {
+                val k = i * 3
+                val x = sphere[k] * ca + sphere[k + 2] * sa
+                val z = -sphere[k] * sa + sphere[k + 2] * ca
+                val y = sphere[k + 1] * cb - z * sb
+                val depth = sphere[k + 1] * sb + z * cb
+                val p = 3.7 / (4 - depth)
+                projected[k] = (cx + x * r * p * breathing).toFloat()
+                projected[k + 1] = (cy + y * r * p * breathing).toFloat()
+                projected[k + 2] = depth.toFloat()
+            }
+            paint.style = Paint.Style.FILL
+            // Draw far to near in stable depth buckets.
+            for (bucket in 0..15) for (i in 0 until 720 step stride) {
+                val k = i * 3; val z = projected[k + 2]
+                if (((z + 1) * 8).toInt().coerceIn(0, 15) != bucket) continue
+                paint.color = gray((55 + (z + 1) * 99).toInt().coerceIn(0, 255))
+                val radius = max(.35f * density, (.43f + (z + 1) * .37f) * diameter / 160)
+                canvas.drawCircle(projected[k], projected[k + 1], radius, paint)
             }
         }
-        paint.color=0xff666666.toInt();paint.strokeWidth=resources.displayMetrics.density
-        val edge=12*resources.displayMetrics.density
-        for(x in floatArrayOf(1f,width-1f)) for(y in floatArrayOf(1f,height-1f)) {
-            c.drawLine(x,y,x+if(x<2) edge else -edge,y,paint)
-            c.drawLine(x,y,x,y+if(y<2) edge else -edge,paint)
-        }
-        removeCallbacks(frame)
-        if(motion && visible && isAttachedToWindow && windowVisibility==VISIBLE) postDelayed(frame,33)
+        if (animate && shown && isAttachedToWindow && windowVisibility == VISIBLE) postDelayed(frame, 33)
     }
-    override fun onVisibilityAggregated(isVisible:Boolean) { super.onVisibilityAggregated(isVisible);visible=isVisible;removeCallbacks(frame);if(isVisible) invalidate() }
-    override fun onDetachedFromWindow() { removeCallbacks(frame);super.onDetachedFromWindow() }
-    override fun onWindowVisibilityChanged(visibility:Int) { super.onWindowVisibilityChanged(visibility);removeCallbacks(frame);if(visibility==VISIBLE) invalidate() }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        shown = isVisible
+        removeCallbacks(frame)
+        if (isVisible) invalidate()
+    }
+
+    override fun onDetachedFromWindow() { removeCallbacks(frame); shown = false; super.onDetachedFromWindow() }
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        removeCallbacks(frame)
+        if (visibility == VISIBLE) invalidate()
+    }
 }
