@@ -56,6 +56,8 @@ jobs:
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
       - name: Static analysis
         run: gradle --no-daemon :app:lintDebug :app:lintRelease
+      - name: Prepare synthetic APKs before starting emulator
+        run: gradle --no-daemon --max-workers=2 -Psynthetic :app:assembleSynthetic :app:assembleSyntheticAndroidTest
       - name: Enable KVM for synthetic Android device QA
         run: |
           set -euo pipefail
@@ -69,12 +71,14 @@ jobs:
       - name: Synthetic Android device QA
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 30
+          api-level: 35
           arch: x86_64
-          target: default
+          target: google_apis
+          cores: 2
+          ram-size: 3072M
           disable-linux-hw-accel: false
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel on
+          emulator-options: -no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -accel on
           disable-animations: true
           script: |
             bash scripts/device-qa.sh
@@ -90,6 +94,7 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             app/build/synthetic-screenshots/
+            app/build/device-qa-diagnostics/
           if-no-files-found: ignore
       - name: Verify APK native library
         run: unzip -l app/build/outputs/apk/debug/app-debug.apk | grep 'lib/arm64-v8a/libtdjni.so'

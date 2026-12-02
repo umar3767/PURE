@@ -22,3 +22,8 @@ Baseline source: de9332168fb4dc922f781c74272e8ed7ca8d2a36.
 - BLOCKED: Android instrumentation not executed. Emulator 37.3.10.0 terminated immediately: `Software CPU emulation (-accel off) is not supported`. The subsequent boot timeout was a symptom, not a UI failure.
 - FIX PENDING VERIFICATION: upstream KVM udev setup, explicit hardware acceleration, permission preflight and bounded 900 s boot timeout. No device assertions or release gates removed.
 - NOT RUN in this CI: post-device native/zipalign verification, APK artifact publication and signing. Real Telegram operations and actual same-key upgrade remain unverified.
+
+## CI 46811729473 (81720262)
+- PASS: compile, 53 JVM tests, both lint tasks, source and upgrade audit; KVM permissions and initial boot.
+- BLOCKED: guest lost Android system services after reporting boot complete. No compatible device; no instrumentation assertions executed. Native verification/publication/signing steps skipped.
+- FIX PENDING: updated emulator image/renderer and readiness gate; precompile synthetic APKs outside emulator runtime; diagnostic artifacts on failure. No assertions or release gates relaxed. Real-account and same-key upgrade remain unverified.
