@@ -75,3 +75,8 @@ Baseline source: de9332168fb4dc922f781c74272e8ed7ca8d2a36.
 - PASS: ARM64 library presence, ELF 16 KiB alignment, release zipalign, debug APK artifact upload.
 - VISUAL OPEN: dominant background in each 393x873-1.0 main-screen PNG is #1F1F1F (measured from image pixels), not #000000. Cause unverified; distinguish software capture from physical device rendering. Synthetic HOME both disabled because gateway absent. No full visual fidelity PASS. IME/live motion/real device and warnings require further review.
 - NOT RUN: owner-key signing deliberately skipped on design branch; same-certificate upgrade, real Telegram. Debug artifact 15586003983; QA artifact 15585534664. Main not merged.
+
+
+## Final polish / release candidate gate
+- Source changes address root-focus overlay hypothesis, enforce #000 gutters in native screenshot, capture enabled HOME/empty queue without backend or mutation, and optimize sphere traversal. Existing 3 instrumentation cases across 7 layouts preserved; new 9 screenshots per layout required (63). All previous tests remain. Actual re-run required; no visual PASS claimed until new artifacts inspected.
+- Signing uses existing PURE_KEYSTORE_B64/PURE_KEYSTORE_PASSWORD/PURE_CERT_SHA256 only, verifies pinned certificate and alignment after QA. Approved branch can produce signed candidate; missing owner key yields explicitly unsigned artifact, never a final installable release. No secrets added or read. Same-key physical-device upgrade and live motion/IME still unverified. No real deletion test.

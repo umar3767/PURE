@@ -109,7 +109,9 @@ jobs:
           if-no-files-found: error
 
       - name: Sign release with owner key
-        if: github.ref == 'refs/heads/main'
+        # The approved design branch may create a signed candidate only after every existing QA gate.
+        # The pinned owner certificate is still mandatory; never substitute a debug or new key.
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/design/precision-paths'
         id: signing
         env:
           PURE_KEYSTORE_B64: ${{ secrets.PURE_KEYSTORE_B64 }}
@@ -118,7 +120,8 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "$PURE_KEYSTORE_B64" && -z "$PURE_KEYSTORE_PASSWORD" && -z "$PURE_CERT_SHA256" ]]; then
-            echo "::notice::Owner signing not configured; only debug candidate available."
+            echo "::notice::Owner signing not configured; release APK cannot be safely signed."
+            echo "### Release signing blocked: configure the existing owner certificate and keystore." >> "$GITHUB_STEP_SUMMARY"
             echo "signed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -137,6 +140,14 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 signed/PURE-2.0.0.apk
           (cd signed && sha256sum PURE-2.0.0.apk > SHA256SUMS)
           echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "### Signed release candidate: certificate, APK signature and native alignment verified. Physical-device upgrade acceptance remains separate." >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload unsigned release for owner-side signing if no key is configured
+        if: steps.signing.outputs.signed == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PURE-2.0.0-release-UNSIGNED
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
       - name: Publish stable signed candidate
         if: steps.signing.outputs.signed == 'true'
         uses: actions/upload-artifact@v4

@@ -66,8 +66,14 @@ class MainActivity : Activity() {
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
         window.decorView.systemUiVisibility = 0
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
+        window.decorView.defaultFocusHighlightEnabled = false
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
-        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+            window.decorView.isForceDarkAllowed = false
+        }
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         store = SecureStore(this)
         try {
@@ -87,6 +93,9 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.BLACK)
             setPadding(0, dp(12), 0, dp(8))
             isFocusableInTouchMode = true
+            // The root is a neutral initial focus target, not an interactive control.
+            // Android's default whole-view focus overlay tints black to #1F1F1F.
+            defaultFocusHighlightEnabled = false
             setOnApplyWindowInsetsListener { view, insets ->
                 if (Build.VERSION.SDK_INT >= 30) {
                     val sys = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -111,7 +120,7 @@ class MainActivity : Activity() {
                 authIntro = textView("",20,muted).apply { gravity = Gravity.CENTER; visibility = View.GONE }
                 header.addView(authIntro!!,params(top = 8))
                 status = textView("",20).apply { gravity = Gravity.CENTER; visibility = View.GONE }
-                }
+            }
             "SCAN" -> {
                 status = textView(message, if (resources.configuration.fontScale >= 1.8f) 20 else 24)
                 timer = textView("00:00", if (resources.configuration.fontScale >= 1.8f) 20 else 24,muted)
@@ -136,7 +145,7 @@ class MainActivity : Activity() {
         text=value; textSize=size.toFloat(); setTextColor(color)
         typeface=if(bold) boldMono() else mono()
         includeFontPadding=false; setLineSpacing(0f,1f)
-        breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE; hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+        breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE; hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
         setTextIsSelectable(false)
     }
     private fun setStatus(value: String) {
@@ -158,6 +167,8 @@ class MainActivity : Activity() {
     private fun input(hint:String,type:Int,secret:Boolean=false):EditText=EditText(this).apply {
         this.hint=hint; inputType=type; setTextColor(Color.WHITE); setHintTextColor(muted)
         typeface=mono(); isSingleLine=true; textSize=24f
+        // Native input stays editable and focused; the custom outline indicates focus.
+        defaultFocusHighlightEnabled=false
         includeFontPadding=false
         background=StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_activated),outline(Color.BLACK,Color.WHITE))
@@ -172,9 +183,10 @@ class MainActivity : Activity() {
     private fun actionButton(text:String,primary:Boolean=false,action:(Button)->Unit):Button=Button(this).apply {
         this.text=text; isAllCaps=false; typeface=mono(); textSize=24f
         minHeight=dp(56); minimumHeight=dp(56); minWidth=0; minimumWidth=0
-        includeFontPadding=false; breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE; hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+        includeFontPadding=false; breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE; hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
         setPadding(dp(8),dp(8),dp(8),dp(8)); gravity=Gravity.CENTER
         stateListAnimator=null; backgroundTintList=null; elevation=0f
+        defaultFocusHighlightEnabled=false
         val enabledColor=if(primary) Color.BLACK else Color.WHITE
         setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled),intArrayOf()),intArrayOf(0xff878787.toInt(),enabledColor)))
         val fill = if(primary) Color.WHITE else Color.BLACK

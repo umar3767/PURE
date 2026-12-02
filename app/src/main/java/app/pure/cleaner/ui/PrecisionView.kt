@@ -16,6 +16,8 @@ class PrecisionView(context: Context, private val paths: Boolean = false) : View
     private val density = resources.displayMetrics.density
     private val sphere = FloatArray(720 * 3)
     private val projected = FloatArray(720 * 3)
+    private val bucketHead = IntArray(16)
+    private val bucketNext = IntArray(720)
     private val xPath = Array(4) { DoubleArray(241) }
     private val sinY = DoubleArray(241)
     private val cosY = DoubleArray(241)
@@ -57,8 +59,8 @@ class PrecisionView(context: Context, private val paths: Boolean = false) : View
         val period = if (paths) 7200.0 else 9000.0
         val phase = if (animate) ((SystemClock.uptimeMillis() - born) % period.toLong()) / period else 0.0
         val t = phase * 2 * PI
-        val diameter = if (paths) minOf(184 * density, width * .56f, (height - 8 * density).coerceAtLeast(0f))
-            else minOf(184 * density, width * .49f, (height - 4 * density).coerceAtLeast(0f))
+        val diameter = if (paths) min(184 * density, min(width * .56f, (height - 8 * density).coerceAtLeast(0f)))
+            else min(184 * density, min(width * .49f, (height - 4 * density).coerceAtLeast(0f)))
         if (diameter < 12 * density) return
         val cx = width / 2f
         val cy = if (paths && height > diameter * 1.5f) (height * .6f).coerceAtMost(height - diameter / 2)
@@ -92,6 +94,7 @@ class PrecisionView(context: Context, private val paths: Boolean = false) : View
             val breathing = 1 + .012 * sin(t)
             // Small screens use half the samples; preserve the distribution and no per-frame allocations.
             val stride = if (diameter / density < 100) 2 else 1
+            bucketHead.fill(-1)
             for (i in 0 until 720 step stride) {
                 val k = i * 3
                 val x = sphere[k] * ca + sphere[k + 2] * sa
@@ -102,15 +105,21 @@ class PrecisionView(context: Context, private val paths: Boolean = false) : View
                 projected[k] = (cx + x * r * p * breathing).toFloat()
                 projected[k + 1] = (cy + y * r * p * breathing).toFloat()
                 projected[k + 2] = depth.toFloat()
+                val bucket = ((depth + 1) * 8).toInt().coerceIn(0, 15)
+                bucketNext[i] = bucketHead[bucket]
+                bucketHead[bucket] = i
             }
             paint.style = Paint.Style.FILL
-            // Draw far to near in stable depth buckets.
-            for (bucket in 0..15) for (i in 0 until 720 step stride) {
-                val k = i * 3; val z = projected[k + 2]
-                if (((z + 1) * 8).toInt().coerceIn(0, 15) != bucket) continue
-                paint.color = gray((55 + (z + 1) * 99).toInt().coerceIn(0, 255))
-                val radius = max(.35f * density, (.43f + (z + 1) * .37f) * diameter / 160)
-                canvas.drawCircle(projected[k], projected[k + 1], radius, paint)
+            // O(points + buckets) instead of scanning 720 points sixteen times.
+            for (bucket in 0..15) {
+                var i = bucketHead[bucket]
+                while (i >= 0) {
+                    val k = i * 3; val z = projected[k + 2]
+                    paint.color = gray((55 + (z + 1) * 99).toInt().coerceIn(0, 255))
+                    val radius = max(.35f * density, (.43f + (z + 1) * .37f) * diameter / 160)
+                    canvas.drawCircle(projected[k], projected[k + 1], radius, paint)
+                    i = bucketNext[i]
+                }
             }
         }
         if (animate && shown && isAttachedToWindow && windowVisibility == VISIBLE) postDelayed(frame, 33)

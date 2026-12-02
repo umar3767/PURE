@@ -39,7 +39,10 @@ internal class PrecisionPage(
     private val ws = IntArray(4); private val hs = IntArray(4)
     private var lastAvailable = -1
     private var lastWide = false
-    init { for (slot in slots) addView(slot) }
+    init {
+        defaultFocusHighlightEnabled = false
+        for (slot in slots) addView(slot)
+    }
     private fun d(n: Int) = context.dp(n)
     private fun measureSlot(i: Int, w: Int, exactHeight: Int? = null) {
         ws[i] = w.coerceAtLeast(0)
@@ -56,7 +59,7 @@ internal class PrecisionPage(
         val aw = (w - paddingLeft - paddingRight).coerceAtLeast(0)
         val ah = (h - paddingTop - paddingBottom).coerceAtLeast(0)
         val fs = resources.configuration.fontScale
-        val wide = aw >= d(520) && aw > ah && mode in setOf("HOME", "SCAN", "RESULT", "DELETE_RESULT")
+        val wide = aw >= d(520) && aw > ah && (mode == "HOME" || mode == "SCAN" || mode == "RESULT" || mode == "DELETE_RESULT")
         if (lastAvailable != ah || lastWide != wide) {
             lastAvailable = ah; lastWide = wide
             onAvailableHeight?.let { callback -> post { if (isAttachedToWindow) callback(ah, wide) } }
@@ -146,11 +149,12 @@ internal class PrecisionPage(
 
 /** Keep whole numeric values and use approved size steps, retaining system font scaling. */
 internal class PrecisionNumber(context: Context, private val sizes: IntArray) : TextView(context) {
+    private val probe = android.text.TextPaint()
     var maxSp: Int = sizes.first()
-    init { gravity = Gravity.CENTER; includeFontPadding = false; breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE; hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE }
+    init { gravity = Gravity.CENTER; includeFontPadding = false; breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE; hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val available = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
-        val probe = android.text.TextPaint(paint)
+        probe.set(paint)
         val chosen = sizes.firstOrNull { s -> probe.textSize = context.sp(s); s <= maxSp && probe.measureText(text.toString()) <= available } ?: sizes.last()
         val px = context.sp(chosen)
         if (abs(textSize - px) > .1f) setTextSize(TypedValue.COMPLEX_UNIT_SP, chosen.toFloat())
@@ -205,17 +209,20 @@ internal class PrecisionMetrics(context: Context,
     private val an: PrecisionNumber, private val bn: PrecisionNumber
 ) : LinearLayout(context) {
     private val divider = context.line()
+    private val probe = android.text.TextPaint()
+    private val sizeSteps = intArrayOf(48,40,32,24)
     private var previousStack: Boolean? = null
     init { addView(a); addView(divider); addView(b); gravity = Gravity.CENTER }
     override fun onMeasure(w: Int, h: Int) {
         val available = MeasureSpec.getSize(w)
-        val probe = android.text.TextPaint(an.paint).apply { textSize = context.sp(24) }
+        probe.set(an.paint)
+        probe.textSize = context.sp(24)
         val need = max(probe.measureText(an.text.toString()), probe.measureText(bn.text.toString()))
         val stack = resources.configuration.fontScale >= 1.8f || need > available / 2 - context.dp(16)
         val limit = if (stack) available else (available - context.dp(17)) / 2
         val wide = resources.configuration.screenWidthDp > resources.configuration.screenHeightDp
         val ceiling = if (stack || wide) 32 else 48
-        val shared = intArrayOf(48,40,32,24).firstOrNull {
+        val shared = sizeSteps.firstOrNull {
             probe.textSize = context.sp(it)
             it <= ceiling && max(probe.measureText(an.text.toString()), probe.measureText(bn.text.toString())) <= limit
         } ?: 24

@@ -53,7 +53,20 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
             root.draw(Canvas(bitmap))
             val dir=File(activity.filesDir,"qa").apply {mkdirs()}
             File(dir,"$name.png").outputStream().use {bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
-            bitmap.recycle()
+            if(!dialog) {
+                // Pixel proof: the black surface must not be tinted by a focus overlay.
+                // Sample the side gutters inside the actual application content.
+                val gutterX = (activity.resources.displayMetrics.density * 8).toInt()
+                var black = 0; var total = 0
+                for(y in root.height/4 until root.height*3/4 step 4) {
+                    for(x in intArrayOf(gutterX,root.width-1-gutterX)) {
+                        if(bitmap.getPixel(x,y) == android.graphics.Color.BLACK) black++
+                        total++
+                    }
+                }
+                bitmap.recycle()
+                assertTrue("$name background: $black/$total pure black gutter pixels", total > 0 && black * 100 >= total * 98)
+            } else bitmap.recycle()
             val scrolls=views.filter {it is android.widget.ScrollView || it is android.widget.HorizontalScrollView}
             assertTrue("$name contains scroll containers: ${scrolls.map { it.javaClass.name+":"+it.id }}",scrolls.isEmpty())
             for(b in views.filterIsInstance<Button>().filter {it.isShown}) {
@@ -91,6 +104,11 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
             assertEquals(buttons[0].height,buttons[1].height)
             assertEquals(buttons[0].width,buttons[1].width)
             assertFalse("Synthetic QUICK must be disabled",buttons[1].isEnabled)
+            // Capture enabled controls without authorizing real operations.
+            buttons.forEach { it.isEnabled=true; it.setOnClickListener(null) }
+        }
+        capture("HOME_ENABLED")
+        onUi {
             invoke("progress","FULL_SCAN")
             val metrics=all(activity.window.decorView).filterIsInstance<TextView>().filter {it.javaClass.simpleName=="PrecisionNumber"}
             assertEquals(2,metrics.size)
@@ -136,6 +154,13 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
         capture("DELETE_PROGRESS")
         onUi {invoke("showDeleteResult",DeleteResult(Outcome.DONE,deleted=3,skipped=1))}
         capture("DELETE_RESULT")
+        onUi {
+            val empty=TelegramGateway.HomeState(Saved(),DeleteConsent(999,emptyList()),null,0)
+            invoke("scanResult",ScanResult(Outcome.DONE,Counts()),empty)
+            val delete=all(activity.window.decorView).filterIsInstance<Button>().single {it.text.toString()=="Удалить найденное"}
+            assertFalse("Empty protected queue cannot be deleted",delete.isEnabled)
+        }
+        capture("RESULT_EMPTY")
     }
     fun testEncryptedQueueMigrationIsolationAndCorruption() {
         val context=instrumentation.targetContext
