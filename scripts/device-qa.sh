@@ -40,6 +40,15 @@ finish() {
 }
 trap finish EXIT
 wait_ready
+# AGP's connected test task can uninstall its APKs after instrumentation.
+# Install the already-built synthetic pair explicitly and retain it for screenshots.
+mapfile -t app_apks < <(find app/build/outputs/apk/synthetic -maxdepth 1 -type f -name '*.apk')
+mapfile -t test_apks < <(find app/build/outputs/apk/androidTest/synthetic -maxdepth 1 -type f -name '*.apk')
+[[ ${#app_apks[@]} == 1 && ${#test_apks[@]} == 1 ]]
+adb install -r -t "${app_apks[0]}"
+adb install -r -t "${test_apks[0]}"
+adb shell pm list instrumentation | tee "$diag/instrumentation.txt"
+grep -F 'app.pure.cleaner.test/android.test.InstrumentationTestRunner' "$diag/instrumentation.txt"
 for spec in '320 568 1.0' '360 640 1.0' '393 873 1.0' '640 360 1.3'; do
   read -r width height scale <<< "$spec"
   echo "Device QA: ${width}x${height}, font_scale=$scale"
@@ -48,15 +57,28 @@ for spec in '320 568 1.0' '360 640 1.0' '393 873 1.0' '640 360 1.3'; do
   adb shell wm size "${width}x${height}"
   adb shell settings put system font_scale "$scale"
   wait_ready
-  # Delete only test screenshots on the disposable synthetic device.
-  if adb shell pm path app.pure.cleaner | grep -q '^package:'; then
-    adb shell run-as app.pure.cleaner rm -rf files/qa
+  # Only synthetic screenshots on the disposable CI device.
+  adb shell run-as app.pure.cleaner rm -rf files/qa
+  report="$diag/instrumentation-${width}x${height}-${scale}.txt"
+  # Direct instrumentation is the same test APK/runner; no Gradle uninstall.
+  timeout 240s adb shell am instrument -w -r -e class app.pure.cleaner.SyntheticDeviceTest app.pure.cleaner.test/android.test.InstrumentationTestRunner | tee "$report"
+  # adb may return zero even on test failure; validate actual runner status/count.
+  grep -Eq '^OK \(3 tests\)[[:space:]]*
+done
+ "$report"
+  grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*
+done
+ "$report"
+  if grep -Eq '^INSTRUMENTATION_STATUS_CODE: -(1|2|3|4)[[:space:]]*$|FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=' "$report"; then
+    echo "::error::Instrumentation reported a failed or incomplete test"
+    exit 1
   fi
-  gradle --no-daemon --max-workers=2 -Psynthetic :app:connectedSyntheticAndroidTest
   out="app/build/synthetic-screenshots/${width}x${height}-${scale}/qa"
   mkdir -p "$out"
+  adb shell run-as app.pure.cleaner ls -l files/qa | tee "$diag/screens-${width}x${height}-${scale}.txt"
   for screen in HOME SCAN RESULT DELETE_PROGRESS DELETE_RESULT; do
+    echo "Retrieving $screen"
     adb exec-out run-as app.pure.cleaner cat "files/qa/$screen.png" > "$out/$screen.png"
-    python3 -c 'import sys; assert open(sys.argv[1],"rb").read(8)==b"\x89PNG\r\n\x1a\n"' "$out/$screen.png"
+    python3 -c 'import sys; p=sys.argv[1]; data=open(p,"rb").read(); assert data.startswith(bytes.fromhex("89504e470d0a1a0a")) and data.endswith(bytes.fromhex("0000000049454e44ae426082")), f"Invalid PNG: {p} ({len(data)} bytes)"' "$out/$screen.png"
   done
 done

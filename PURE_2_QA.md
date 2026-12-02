@@ -33,3 +33,9 @@ Baseline source: de9332168fb4dc922f781c74272e8ed7ca8d2a36.
 - PASS: testScreensAndRealCyrillicFont on first 320x568 configuration (only one of two instrumentation tests failed).
 - FAIL: testEncryptedQueueMigrationIsolationAndCorruption; Android SQLite rejects a result-producing statement via execSQL. CandidateDatabase secure_delete assignment now uses rawQuery, verifies security/durability PRAGMAs and initializes schema transactionally. Added rollback/unsupported-version regression. Pending re-run; all previous assertions retained.
 - NOT RUN: remaining device configurations, post-device native alignment, APK artifacts/signing, actual same-key update and live Telegram.
+
+## CI 46814970694 (19005b6)
+- PASS: source/upgrade audit, compile, 53 JVM tests, both lint tasks, synthetic build, KVM and API 35 readiness.
+- PASS: 3/3 Android tests on 320x568: UI/font, encrypted queue migration/isolation/corruption, forced transaction rollback/unsupported version. SQLite failure resolved.
+- FAIL: screenshot export PNG validation after Gradle connected tests succeeded. Cause not conclusively established; likely target cleanup after connected task. Explicit install/direct runner with exact count/status and screenshot validation replaces connected task in device script; assertions retained.
+- Pending: full four-layout sweep, native checks, APK publication/signing. Actual same-key update and real Telegram unverified.
