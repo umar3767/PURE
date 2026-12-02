@@ -147,7 +147,7 @@ internal class PrecisionPage(
 /** Keep whole numeric values and use approved size steps, retaining system font scaling. */
 internal class PrecisionNumber(context: Context, private val sizes: IntArray) : TextView(context) {
     var maxSp: Int = sizes.first()
-    init { gravity = Gravity.CENTER; includeFontPadding = false; breakStrategy = 0; hyphenationFrequency = 0 }
+    init { gravity = Gravity.CENTER; includeFontPadding = false; breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE; hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val available = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
         val probe = android.text.TextPaint(paint)

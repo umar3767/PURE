@@ -52,3 +52,10 @@ Baseline source: de9332168fb4dc922f781c74272e8ed7ca8d2a36.
 - BLOCKED locally: git clone DNS; no local Android SDK/Gradle. NOT RUN: Kotlin Android compile, lint, JVM regressions, emulator checks, actual font render, native FPS, screenshot comparison, same-key upgrade, signing, live Telegram. Extreme font-scale/IME layout and sequential fallback need native validation. Do not treat design mockup QA or old baseline CI as evidence for new UI.
 
 - PASS (Git object comparison only): branch diff limited to UI, font, documentation and synthetic QA files. TelegramGateway.kt, SecureStore.kt, CandidateDatabase.kt, TdScanPort.kt, app/build.gradle.kts, AndroidManifest.xml, scripts/audit.py and scripts/check-upgrade.py have identical blob SHAs to baseline main. No Android build or runtime assertion executed.
+
+
+## Design CI #28 — 46838141947 (9cbb3f6)
+- PASS: source safety/upgrade audit, compile, debug/release assembly, 53 JVM tests (0 failures, 0 errors; parsed XML from artifact 15582448918).
+- FAIL: lintDebug and lintRelease reports each contain the same six WrongConstant errors and 47 warnings. MainActivity.kt lines 138 and 174, PrecisionPage.kt line 150: numeric breakStrategy/hyphenationFrequency assignments. Fix: use LineBreaker.BREAK_STRATEGY_SIMPLE and Layout.HYPHENATION_FREQUENCY_NONE (same numeric values); no suppressions. Verification pending new CI.
+- WARNINGS: 22 DrawAllocation, 8 SetTextI18n, 6 ViewConstructor, 5 IconLauncherShape and 6 other warnings per variant. Not claimed resolved. Layout allocation warnings merit review after device evidence; no unrelated changes in this fix.
+- NOT RUN: synthetic build/emulator, native/zipalign checks, APK publication/signing. QA diagnostic artifact uploaded successfully. No production-ready claim.
