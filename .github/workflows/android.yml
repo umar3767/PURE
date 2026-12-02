@@ -1,7 +1,7 @@
 name: PURE Android
 on:
   push:
-    branches: [main]
+    branches: [main, 'design/precision-paths']
   workflow_dispatch:
 permissions:
   contents: read
@@ -109,6 +109,7 @@ jobs:
           if-no-files-found: error
 
       - name: Sign release with owner key
+        if: github.ref == 'refs/heads/main'
         id: signing
         env:
           PURE_KEYSTORE_B64: ${{ secrets.PURE_KEYSTORE_B64 }}
