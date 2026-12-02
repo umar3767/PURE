@@ -59,3 +59,11 @@ Baseline source: de9332168fb4dc922f781c74272e8ed7ca8d2a36.
 - FAIL: lintDebug and lintRelease reports each contain the same six WrongConstant errors and 47 warnings. MainActivity.kt lines 138 and 174, PrecisionPage.kt line 150: numeric breakStrategy/hyphenationFrequency assignments. Fix: use LineBreaker.BREAK_STRATEGY_SIMPLE and Layout.HYPHENATION_FREQUENCY_NONE (same numeric values); no suppressions. Verification pending new CI.
 - WARNINGS: 22 DrawAllocation, 8 SetTextI18n, 6 ViewConstructor, 5 IconLauncherShape and 6 other warnings per variant. Not claimed resolved. Layout allocation warnings merit review after device evidence; no unrelated changes in this fix.
 - NOT RUN: synthetic build/emulator, native/zipalign checks, APK publication/signing. QA diagnostic artifact uploaded successfully. No production-ready claim.
+
+
+## Design CI #29 — 46843885800 (791a6a2)
+- PASS: source audit, compile, debug/release assembly, 53 JVM tests (XML: zero failures/errors), lintDebug and lintRelease (zero errors; debug 53 warnings), synthetic APKs, KVM, emulator boot/install.
+- PASS: encrypted queue migration/isolation/corruption and page rollback/unsupported schema at 320x568.
+- FAIL: screen instrumentation at line 40 no-scroll assertion; logcat in artifact 15585532304 confirms AssertionFailedError on UI thread, runner reported process crash. Second window focus before assertion is consistent with AlertDialog framework scroll wrapper; exact offending class not recorded, hypothesis pending verification.
+- FIX: custom Dialog with no standard AlertDialog wrapper; FLAG_SECURE before show, same cancel/delete consent callbacks. Test no-scroll on actual app content including custom dialog, not platform decor. UI assertion failures propagate back to runner with screen names; screenshot recorded before assertions, valid partial screenshots exported on failure. No checks removed or relaxed for app-owned content.
+- NOT RUN: remaining layouts, final native alignment, artifact publication, signing, real Telegram. New CI required.

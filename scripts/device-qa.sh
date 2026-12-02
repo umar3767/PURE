@@ -29,6 +29,18 @@ finish() {
   if ((rc != 0)); then
     timeout 15s adb devices -l > "$diag/devices.txt" 2>&1 || true
     timeout 30s adb logcat -d -b all -t 4000 > "$diag/logcat.txt" 2>&1 || true
+    # Preserve any synthetic screenshots already captured, even if an assertion fails.
+    if [[ -n "${width:-}" && -n "${height:-}" && -n "${scale:-}" ]]; then
+      partial="app/build/synthetic-screenshots/${width}x${height}-${scale}/failed"
+      mkdir -p "$partial"
+      for screen in AUTH HOME SCAN RESULT CONFIRM DELETE_PROGRESS DELETE_RESULT; do
+        if timeout 10s adb exec-out run-as app.pure.cleaner cat "files/qa/$screen.png" > "$partial/$screen.png" 2>/dev/null; then
+          python3 -c 'import sys; data=open(sys.argv[1],"rb").read(); assert data.startswith(bytes.fromhex("89504e470d0a1a0a")) and data.endswith(bytes.fromhex("0000000049454e44ae426082"))' "$partial/$screen.png" || rm -f "$partial/$screen.png"
+        else
+          rm -f "$partial/$screen.png"
+        fi
+      done
+    fi
     timeout 10s adb shell getprop > "$diag/properties.txt" 2>&1 || true
     free -h > "$diag/host-memory.txt" || true
     df -h > "$diag/host-disk.txt" || true

@@ -1,7 +1,8 @@
 package app.pure.cleaner
 
 import android.app.Activity
-import android.app.AlertDialog
+import android.app.Dialog
+import android.view.Window
 import android.os.Bundle
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -311,7 +312,7 @@ class MainActivity : Activity() {
         }
     }
     private var consent: DeleteConsent? = null
-    private var confirmation: AlertDialog? = null
+    private var confirmation: Dialog? = null
     private fun home(restore:Boolean=true) {
         consent=null
         page("", "HOME")
@@ -351,7 +352,11 @@ class MainActivity : Activity() {
         val panel=column().apply { setPadding(dp(padding),dp(padding),dp(padding),dp(padding)); setBackgroundColor(0xff0c0c0c.toInt()) }
         panel.addView(textView(title,if(compact) 24 else 32,bold=true),params())
         panel.addView(textView(message,20),params(top=12,bottom=16))
-        val dialog=AlertDialog.Builder(this).setView(panel).create()
+        val dialog=Dialog(this).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            setContentView(panel)
+        }
         confirmation=dialog
         val actions=LinearLayout(this).apply {
             orientation=if(resources.configuration.screenWidthDp>resources.configuration.screenHeightDp && resources.configuration.fontScale<=1.3f) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL

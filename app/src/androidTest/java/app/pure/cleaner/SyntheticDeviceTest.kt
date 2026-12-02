@@ -25,24 +25,42 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
         method.isAccessible=true;method.invoke(activity,*args)
     }
     private fun all(v:View):List<View> = listOf(v)+if(v is ViewGroup) (0 until v.childCount).flatMap {all(v.getChildAt(it))} else emptyList()
+    // Keep assertions on the instrumentation thread so a failed check reports its
+    // exact assertion instead of crashing the target process on the main thread.
+    private fun onUi(block: () -> Unit) {
+        var failure: Throwable? = null
+        instrumentation.runOnMainSync {
+            try { block() } catch (t: Throwable) { failure = t }
+        }
+        failure?.let { throw it }
+    }
     private fun capture(name:String, dialog:Boolean=false) {
         instrumentation.waitForIdleSync()
-        instrumentation.runOnMainSync {
+        onUi {
             // Test-only software render of synthetic UI; production FLAG_SECURE stays set.
             assertTrue(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
             val window=if(dialog) {
                 val f=MainActivity::class.java.getDeclaredField("confirmation").apply { isAccessible=true }
-                (f.get(activity) as android.app.AlertDialog).window!!
+                (f.get(activity) as android.app.Dialog).window!!
             } else activity.window
             assertTrue(window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
             val root=window.decorView
-            val views=all(root)
-            assertTrue(views.none {it is android.widget.ScrollView || it is android.widget.HorizontalScrollView})
+            val content=window.findViewById<View>(android.R.id.content)
+            assertNotNull("$name content root",content)
+            val views=all(content!!)
+            // Save the frame before assertions; a failure must retain visual evidence.
+            val bitmap=Bitmap.createBitmap(root.width,root.height,Bitmap.Config.ARGB_8888)
+            root.draw(Canvas(bitmap))
+            val dir=File(activity.filesDir,"qa").apply {mkdirs()}
+            File(dir,"$name.png").outputStream().use {bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
+            bitmap.recycle()
+            val scrolls=views.filter {it is android.widget.ScrollView || it is android.widget.HorizontalScrollView}
+            assertTrue("$name contains scroll containers: ${scrolls.map { it.javaClass.name+":"+it.id }}",scrolls.isEmpty())
             for(b in views.filterIsInstance<Button>().filter {it.isShown}) {
-                val rect=android.graphics.Rect();assertTrue("Visible action: ${b.text}",b.getGlobalVisibleRect(rect))
-                assertEquals("Unclipped action: ${b.text}",b.height,rect.height())
-                assertEquals("Unclipped width: ${b.text}",b.width,rect.width())
-                assertTrue("Touch size: ${b.text}",b.height>=48*activity.resources.displayMetrics.density)
+                val rect=android.graphics.Rect();assertTrue("$name visible action: ${b.text}",b.getGlobalVisibleRect(rect))
+                assertEquals("$name unclipped action: ${b.text}",b.height,rect.height())
+                assertEquals("$name unclipped width: ${b.text}",b.width,rect.width())
+                assertTrue("$name touch size: ${b.text}",b.height>=48*activity.resources.displayMetrics.density)
             }
             val graphs=views.filterIsInstance<app.pure.cleaner.ui.PrecisionView>()
             for(graph in graphs) {
@@ -53,17 +71,12 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
                     if(t.getGlobalVisibleRect(tr)) assertFalse("Graphic overlaps text: ${t.text}",android.graphics.Rect.intersects(area,tr))
                 }
             }
-            val bitmap=Bitmap.createBitmap(root.width,root.height,Bitmap.Config.ARGB_8888)
-            root.draw(Canvas(bitmap))
-            val dir=File(activity.filesDir,"qa").apply {mkdirs()}
-            File(dir,"$name.png").outputStream().use {bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
-            bitmap.recycle()
         }
     }
     fun testScreensAndRealCyrillicFont() {
-        instrumentation.runOnMainSync { invoke("setup") }
+        onUi { invoke("setup") }
         capture("AUTH")
-        instrumentation.runOnMainSync {
+        onUi {
             val fields=all(activity.window.decorView).filterIsInstance<android.widget.EditText>().filter {it.isShown}
             if(fields.size==2) {
                 assertEquals(fields[0].width,fields[1].width)
@@ -72,7 +85,7 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
             invoke("home",false)
         }
         capture("HOME")
-        instrumentation.runOnMainSync {
+        onUi {
             val buttons=all(activity.window.decorView).filterIsInstance<Button>()
             assertEquals(listOf("Полная проверка","Быстрая проверка"),buttons.map {it.text.toString()})
             assertEquals(buttons[0].height,buttons[1].height)
@@ -84,7 +97,7 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
             metrics[0].text="100000"; metrics[1].text="999"
         }
         capture("SCAN")
-        instrumentation.runOnMainSync {
+        onUi {
             val metrics=all(activity.window.decorView).filterIsInstance<TextView>().filter {it.javaClass.simpleName=="PrecisionNumber"}
             assertEquals(metrics[0].textSize,metrics[1].textSize,0.01f)
             val stop=all(activity.window.decorView).filterIsInstance<Button>().single { it.text.toString()=="Остановить" }
@@ -93,16 +106,16 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
             assertTrue(all(activity.window.decorView).filterIsInstance<TextView>().any {it.text.toString()=="STOPPING"})
         }
         val c=Candidate(999,1,1,ChatKind.PRIVATE,1,0,"synthetic","run")
-        instrumentation.runOnMainSync {
+        onUi {
             val info=TelegramGateway.HomeState(Saved(),DeleteConsent(999,listOf(c)),null,0)
             invoke("scanResult",ScanResult(Outcome.DONE,Counts(checked=100,matched=1)),info)
         }
         capture("RESULT")
-        instrumentation.runOnMainSync { invoke("confirmDelete") }
+        onUi { invoke("confirmDelete") }
         capture("CONFIRM",true)
-        instrumentation.runOnMainSync {
+        onUi {
             val f=MainActivity::class.java.getDeclaredField("confirmation").apply { isAccessible=true }
-            val dialog=f.get(activity) as android.app.AlertDialog
+            val dialog=f.get(activity) as android.app.Dialog
             val buttons=all(dialog.window!!.decorView).filterIsInstance<Button>()
             assertEquals(listOf("Отмена","Удалить"),buttons.filter {it.isShown}.map {it.text.toString()})
             assertTrue(all(dialog.window!!.decorView).filterIsInstance<TextView>().any {
@@ -121,7 +134,7 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
             invoke("progress","DELETE")
         }
         capture("DELETE_PROGRESS")
-        instrumentation.runOnMainSync {invoke("showDeleteResult",DeleteResult(Outcome.DONE,deleted=3,skipped=1))}
+        onUi {invoke("showDeleteResult",DeleteResult(Outcome.DONE,deleted=3,skipped=1))}
         capture("DELETE_RESULT")
     }
     fun testEncryptedQueueMigrationIsolationAndCorruption() {
