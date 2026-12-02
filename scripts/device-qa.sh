@@ -63,13 +63,10 @@ for spec in '320 568 1.0' '360 640 1.0' '393 873 1.0' '640 360 1.3'; do
   # Direct instrumentation is the same test APK/runner; no Gradle uninstall.
   timeout 240s adb shell am instrument -w -r -e class app.pure.cleaner.SyntheticDeviceTest app.pure.cleaner.test/android.test.InstrumentationTestRunner | tee "$report"
   # adb may return zero even on test failure; validate actual runner status/count.
-  grep -Eq '^OK \(3 tests\)[[:space:]]*
-done
- "$report"
-  grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*
-done
- "$report"
-  if grep -Eq '^INSTRUMENTATION_STATUS_CODE: -(1|2|3|4)[[:space:]]*$|FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=' "$report"; then
+  grep -Eq -- '^OK \(3 tests\)[[:space:]]*$' "$report"
+  grep -Eq -- '^INSTRUMENTATION_CODE: -1[[:space:]]*$' "$report"
+  [[ $(grep -Ec -- '^INSTRUMENTATION_STATUS_CODE: 0[[:space:]]*$' "$report") == 3 ]]
+  if grep -Eq -- '^INSTRUMENTATION_STATUS_CODE: -[0-9]+[[:space:]]*$|FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=' "$report"; then
     echo "::error::Instrumentation reported a failed or incomplete test"
     exit 1
   fi

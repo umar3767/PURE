@@ -39,3 +39,8 @@ Baseline source: de9332168fb4dc922f781c74272e8ed7ca8d2a36.
 - PASS: 3/3 Android tests on 320x568: UI/font, encrypted queue migration/isolation/corruption, forced transaction rollback/unsupported version. SQLite failure resolved.
 - FAIL: screenshot export PNG validation after Gradle connected tests succeeded. Cause not conclusively established; likely target cleanup after connected task. Explicit install/direct runner with exact count/status and screenshot validation replaces connected task in device script; assertions retained.
 - Pending: full four-layout sweep, native checks, APK publication/signing. Actual same-key update and real Telegram unverified.
+
+## CI 46817959072 (abaf8d36)
+- PASS: compile, 53 JVM tests, both lint tasks, source/upgrade checks; API 35 boot and 3/3 instrumentation tests on first layout.
+- FAIL: shell validator malformed grep pattern after test success; screenshot and remaining layouts not reached.
+- FIX: literal anchored report checks and exact success count. Local bash -n and four synthetic report validation cases PASS. Await new CI for end-to-end validation. Signing, actual same-key upgrade and live Telegram remain unverified.
