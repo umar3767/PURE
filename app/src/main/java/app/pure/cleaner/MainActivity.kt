@@ -14,7 +14,10 @@ import android.view.WindowInsets
 import android.os.Build
 import android.view.inputmethod.InputMethodManager
 import android.content.Context
-import app.pure.cleaner.ui.TerminalPresentation
+import app.pure.cleaner.ui.*
+import android.graphics.drawable.ColorDrawable
+import android.view.ViewGroup
+import kotlin.math.min
 import android.os.SystemClock
 import android.graphics.drawable.StateListDrawable
 import android.text.InputType
@@ -40,7 +43,17 @@ class MainActivity : Activity() {
     }
     private lateinit var footer: LinearLayout
     private val muted = 0xffaaaaaa.toInt()
-    private val border = 0xff333333.toInt()
+    private val border = 0xff6e6e6e.toInt()
+    private lateinit var screen: PrecisionPage
+    private lateinit var header: LinearLayout
+    private lateinit var feature: LinearLayout
+    private var animation: PrecisionView? = null
+    private var timer: TextView? = null
+    private var authTitle: TextView? = null
+    private var authIntro: TextView? = null
+    private var authStepBack: (() -> Boolean)? = null
+    private var deleteValues: List<TextView> = emptyList()
+    private fun boldMono() = resources.getFont(R.font.terminus_bold)
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
     private fun mono() = resources.getFont(R.font.terminus)
     private fun outline(fill: Int = Color.BLACK, stroke: Int = border) = GradientDrawable().apply {
@@ -53,6 +66,7 @@ class MainActivity : Activity() {
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
         window.decorView.systemUiVisibility = 0
+        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         store = SecureStore(this)
@@ -63,67 +77,133 @@ class MainActivity : Activity() {
     }
     private fun page(message: String, section: String = "SESSION") {
         stopTicker()
+        animation?.setRunning(false)
+        animation = null; timer = null; authTitle = null; authIntro = null; authStepBack = null
         generation++
         activePage = section
-        val shell = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        header = column(); feature = column(); root = column()
+        footer = PrecisionActions(this, section == "HOME")
+        screen = PrecisionPage(this, section, header, feature, root, footer).apply {
             setBackgroundColor(Color.BLACK)
-            setPadding(dp(20),dp(12),dp(20),dp(12))
+            setPadding(0, dp(12), 0, dp(8))
+            isFocusableInTouchMode = true
             setOnApplyWindowInsetsListener { view, insets ->
                 if (Build.VERSION.SDK_INT >= 30) {
                     val sys = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                     val ime = insets.getInsets(WindowInsets.Type.ime())
-                    view.setPadding(dp(20)+sys.left,dp(12)+sys.top,dp(20)+sys.right,dp(12)+maxOf(sys.bottom,ime.bottom))
-                } else {
-                    view.setPadding(dp(20),dp(12),dp(20),dp(12))
+                    view.setPadding(sys.left, dp(12) + sys.top, sys.right, dp(8) + maxOf(sys.bottom, ime.bottom))
                 }
                 insets
             }
         }
-        val header = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
-        val logo = textView(if(section=="HOME" || section=="AUTH") "PURE_" else message,if(section=="HOME") 32 else 16,Color.WHITE)
-        header.addView(logo, LinearLayout.LayoutParams(0,-2,1f))
-
-        shell.addView(header,params(bottom=4))
-        shell.addView(View(this).apply { setBackgroundColor(Color.WHITE) },LinearLayout.LayoutParams(-1,dp(1)))
-        root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0,dp(8),0,dp(8)) }
-        shell.addView(root,LinearLayout.LayoutParams(-1,0,1f))
-        footer=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-        shell.addView(footer,params())
-        setContentView(shell)
-        shell.requestApplyInsets()
-        status=if(section=="HOME" || section=="AUTH") label(message,16) else logo
+        when (section) {
+            "HOME" -> {
+                header.addView(textView("PURE_", if (resources.configuration.screenWidthDp > resources.configuration.screenHeightDp) 48 else 64, bold = true).apply {
+                    gravity = Gravity.CENTER
+                }, params())
+                status = textView("",20).apply { gravity = Gravity.CENTER; visibility = View.GONE }
+                header.addView(status, params(top = 8))
+            }
+            "AUTH" -> {
+                val title = message.removePrefix("[ AUTH ] ").removePrefix("[ INIT ] ")
+                authTitle = textView(title,32,bold = true).apply { gravity = Gravity.CENTER }
+                header.addView(authTitle!!, params())
+                authIntro = textView("",20,muted).apply { gravity = Gravity.CENTER; visibility = View.GONE }
+                header.addView(authIntro!!,params(top = 8))
+                status = textView("",20).apply { gravity = Gravity.CENTER; visibility = View.GONE }
+                root.addView(status,params())
+            }
+            "SCAN" -> {
+                status = textView(message, if (resources.configuration.fontScale >= 1.8f) 20 else 24)
+                timer = textView("00:00", if (resources.configuration.fontScale >= 1.8f) 20 else 24,muted)
+                header.addView(PrecisionHeader(this,status,timer!!),params())
+                header.addLine(8,0)
+            }
+            "RESULT", "DELETE_RESULT" -> {
+                status = textView(message.removePrefix("[ ").removeSuffix(" ]"),if (resources.configuration.fontScale >= 1.8f) 20 else 24)
+                header.addView(status,params())
+                header.addLine(8,0)
+            }
+            else -> {
+                status = textView(message,24).apply { gravity = Gravity.CENTER }
+                header.addView(status,params())
+            }
+        }
+        setContentView(screen)
+        screen.requestFocus()
+        screen.requestApplyInsets()
     }
     private fun textView(value:String,size:Int,color:Int=Color.WHITE,bold:Boolean=false)=TextView(this).apply {
         text=value; textSize=size.toFloat(); setTextColor(color)
-        typeface=if(bold) Typeface.create(mono(),Typeface.BOLD) else mono()
+        typeface=if(bold) boldMono() else mono()
         includeFontPadding=false; setLineSpacing(0f,1f)
+        breakStrategy=0; hyphenationFrequency=0
         setTextIsSelectable(false)
     }
-    private fun label(text:String,size:Int=16,color:Int=Color.WHITE):TextView =
+    private fun setStatus(value: String) {
+        status.text = value
+        if (activePage == "AUTH" || activePage == "HOME") status.visibility = if (value.isEmpty()) View.GONE else View.VISIBLE
+    }
+    private fun intro(title: String, description: String) {
+        authTitle?.text = title
+        authIntro?.apply { text = description; visibility = if (description.isEmpty()) View.GONE else View.VISIBLE }
+    }
+    private fun label(text:String,size:Int=20,color:Int=Color.WHITE):TextView =
         textView(text,size,color).also { root.addView(it,params(bottom=4)) }
-    private fun caption(text:String)=label(text,12,muted)
     private fun input(hint:String,type:Int,secret:Boolean=false):EditText=EditText(this).apply {
         this.hint=hint; inputType=type; setTextColor(Color.WHITE); setHintTextColor(muted)
-        typeface=mono(); isSingleLine=true; textSize=16f
-        background=outline(); setPadding(dp(12),dp(14),dp(12),dp(14)); minHeight=dp(52)
+        typeface=mono(); isSingleLine=true; textSize=24f
+        includeFontPadding=false
+        background=StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused),outline(Color.BLACK,Color.WHITE))
+            addState(intArrayOf(),outline())
+        }
+        setPadding(dp(16),dp(8),dp(16),dp(8)); minHeight=dp(56)
         importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
         setSaveEnabled(false)
-        root.addView(this,params(bottom=10))
+        root.addView(this,params(bottom=8))
     }
-    private fun button(text:String,primary:Boolean=false,fixed:Boolean=false,action:(Button)->Unit):Button=Button(this).apply {
-        this.text=text; isAllCaps=false; typeface=mono(); textSize=16f
-        minHeight=dp(48); minimumHeight=dp(48); minWidth=0; minimumWidth=0
+    private fun actionButton(text:String,primary:Boolean=false,action:(Button)->Unit):Button=Button(this).apply {
+        this.text=text; isAllCaps=false; typeface=mono(); textSize=24f
+        minHeight=dp(56); minimumHeight=dp(56); minWidth=0; minimumWidth=0
+        includeFontPadding=false; breakStrategy=0; hyphenationFrequency=0
         setPadding(dp(8),dp(8),dp(8),dp(8)); gravity=Gravity.CENTER
-        stateListAnimator=null; backgroundTintList=null
+        stateListAnimator=null; backgroundTintList=null; elevation=0f
         val enabledColor=if(primary) Color.BLACK else Color.WHITE
-        setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled),intArrayOf()),intArrayOf(muted,enabledColor)))
+        setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled),intArrayOf()),intArrayOf(0xff878787.toInt(),enabledColor)))
+        val fill = if(primary) Color.WHITE else Color.BLACK
+        val stroke = if(primary) Color.WHITE else 0xff9b9b9b.toInt()
         background=RippleDrawable(ColorStateList.valueOf(if(primary) 0x22000000 else 0x33ffffff),StateListDrawable().apply {
+            addState(intArrayOf(-android.R.attr.state_enabled),outline(0xff141414.toInt(),0xff3e3e3e.toInt()))
+            addState(intArrayOf(android.R.attr.state_pressed),outline(if(primary) 0xffdddddd.toInt() else 0xff252525.toInt(),stroke))
             addState(intArrayOf(android.R.attr.state_focused),outline(if(primary) Color.WHITE else 0xff252525.toInt(),Color.WHITE))
-            addState(intArrayOf(),outline(if(primary) Color.WHITE else Color.BLACK,if(primary) Color.WHITE else 0xff777777.toInt()))
+            addState(intArrayOf(),outline(fill,stroke))
         },null)
         setOnClickListener { action(this) }
-        (if(fixed) footer else root).addView(this,params(bottom=8))
+    }
+    private fun button(text:String,primary:Boolean=false,fixed:Boolean=false,action:(Button)->Unit):Button {
+        val target = if(fixed) footer else root
+        return actionButton(text,primary,action).also { target.addView(it,params(top=if(target.childCount==0) 0 else 8)) }
+    }
+    private fun number(value: String, hero: Boolean = false): PrecisionNumber {
+        val sizes = if(hero && resources.configuration.fontScale < 1.8f) intArrayOf(80,64,48,40,32,24) else intArrayOf(48,40,32,24)
+        return PrecisionNumber(this,sizes).apply {
+            text=value; typeface=boldMono(); setTextColor(Color.WHITE); textSize=sizes.first().toFloat()
+        }
+    }
+    private fun metric(name: String, value: TextView): LinearLayout = column().apply {
+        addView(value,params())
+        addView(textView(name,24,muted).apply { gravity=Gravity.CENTER },params(top=3))
+    }
+    private fun statLine(name:String, initial:String="0", size:Int=20):TextView {
+        val key=textView(name,size,muted)
+        val value=textView(initial,size).apply { gravity=Gravity.END }
+        root.addView(PrecisionHeader(this,key,value),params(bottom=if(activePage=="SCAN" || activePage=="DELETE_PROGRESS") 4 else 12))
+        return value
+    }
+    private fun resultHero(name: String, count: String) {
+        feature.addView(metric(name,number(count,true)),params())
+        root.addLine(0,8)
     }
     private fun hideKeyboard() {
         val view=currentFocus ?: return
@@ -132,24 +212,58 @@ class MainActivity : Activity() {
     }
     private fun setup() {
         page("[ AUTH ] Подключение", "AUTH")
-
+        intro("Подключение","Введите данные Telegram API.")
+        // Existing two values only; narrow IME view can show one at a time.
         val id = input("API ID", InputType.TYPE_CLASS_NUMBER)
         val hash = input("API hash", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, true)
-        button("Подключить",primary=true,fixed=true) {
-            val n = id.text.toString().toIntOrNull()
-            val h = hash.text.toString().trim()
-            if (n == null || n <= 0 || !h.matches(Regex("[0-9a-fA-F]{32}"))) { status.text = "Неверный формат"; return@button }
-            try { store.put("credentials", "$n:$h".toByteArray()); hash.text.clear(); hideKeyboard(); connect(n, h) }
-            catch (_: Exception) { status.text = "Не удалось сохранить данные" }
+        var compact = false
+        var second = false
+        fun failFormat() {
+            setStatus("Неверный формат.")
+        }
+        fun focus(v: EditText) {
+            v.requestFocus()
+        }
+        fun validId():Int? = id.text.toString().toIntOrNull()?.takeIf { it > 0 }
+        lateinit var submit: Button
+        fun stage(useCompact:Boolean, showHash:Boolean) {
+            compact=useCompact; second=showHash
+            id.visibility=if(!compact || !second) View.VISIBLE else View.GONE
+            hash.visibility=if(!compact || second) View.VISIBLE else View.GONE
+            intro(if(compact) (if(second) "API hash" else "API ID") else "Подключение",
+                if(compact) "" else "Введите данные Telegram API.")
+            submit.text=if(compact && !second) "Далее" else "Подключить"
+        }
+        submit=button("Подключить",primary=true,fixed=true) {
+            val n=validId()
+            if(compact && !second) {
+                if(n==null) { failFormat();return@button }
+                setStatus("");stage(true,true);focus(hash);return@button
+            }
+            val h=hash.text.toString().trim()
+            if(n==null || !h.matches(Regex("[0-9a-fA-F]{32}"))) {
+                failFormat()
+                if(n==null && compact) { stage(true,false);focus(id) }
+                return@button
+            }
+            try { store.put("credentials", "$n:$h".toByteArray()); hash.text.clear(); hideKeyboard(); connect(n,h) }
+            catch (_: Exception) { setStatus("Не удалось сохранить данные") }
+        }
+        screen.onAvailableHeight={ available,_ ->
+            val mustStep=available<dp(if(resources.configuration.fontScale>=1.8f) 430 else 330)
+            if(mustStep!=compact) stage(mustStep,if(mustStep) hash.hasFocus() || second else false)
+        }
+        authStepBack={
+            if(compact && second) { setStatus("");stage(true,false);focus(id);true } else false
         }
     }
     private fun connect(id: Int, hash: String) {
         page("[ INIT ] Подключение к Telegram","AUTH")
         try {
-            gateway = TelegramGateway(this, id, hash, { state = it; renderAuth(it) }, { status.text = it })
+            gateway = TelegramGateway(this, id, hash, { state = it; renderAuth(it) }, { setStatus(it) })
             gateway!!.start()
-        } catch (_: Exception) { status.text = "Не удалось запустить TDLib" }
-        catch (_: LinkageError) { status.text = "Нативная библиотека несовместима с устройством" }
+        } catch (_: Exception) { setStatus("Не удалось запустить TDLib") }
+        catch (_: LinkageError) { setStatus("Нативная библиотека несовместима с устройством") }
     }
     private fun renderAuth(s: TdApi.AuthorizationState) {
         when(s) {
@@ -165,11 +279,24 @@ class MainActivity : Activity() {
     }
     private fun authForm(hint: String, type: Int, query: (String) -> TdApi.Function<*>) {
         page("[ AUTH ] $hint","AUTH")
-        val field = input(hint, type, true)
+        val (title, description, fieldHint) = when(hint) {
+            "Номер телефона с кодом страны" -> Triple("Номер телефона","Укажите номер с кодом страны.","+998")
+            "Код Telegram" -> Triple("Код Telegram","Введите полученный код.","Код")
+            "Пароль двухэтапной защиты" -> Triple("Двухэтапная защита","Введите пароль аккаунта.","Пароль")
+            "Email для авторизации" -> Triple("Email","Введите адрес для авторизации.","Email")
+            "Код из email" -> Triple("Код из email","Введите код из письма.","Код")
+            else -> Triple(hint,"",hint)
+        }
+        intro(title,description)
+        val field = input(fieldHint,type,true)
+        screen.onAvailableHeight={ available,_ ->
+            authIntro?.visibility=if(available<dp(250)) View.GONE else View.VISIBLE
+        }
         val g = generation
         button("Продолжить",primary=true,fixed=true) { b ->
             val value = field.text.toString()
-            if (value.isBlank()) return@button
+            if (value.isBlank()) { setStatus("Заполните поле.");return@button }
+            setStatus("")
             b.isEnabled = false
             field.text.clear()
             hideKeyboard()
@@ -182,7 +309,8 @@ class MainActivity : Activity() {
         consent=null
         page("", "HOME")
         status.visibility=View.GONE
-        root.addView(app.pure.cleaner.ui.PrecisionView(this),LinearLayout.LayoutParams(-1,0,1f))
+        animation=PrecisionView(this)
+        feature.addView(animation!!,LinearLayout.LayoutParams(-1,-1))
         val full=button("Полная проверка",fixed=true) {}
         val quick=button("Быстрая проверка",fixed=true) {}
         full.isEnabled=false;quick.isEnabled=false
@@ -210,53 +338,90 @@ class MainActivity : Activity() {
     private fun showDialog(title:String,message:String,positive:String,yes:()->Unit,negative:String="Отмена",no:()->Unit={}) {
         confirmation?.dismiss()
         val token=generation
-        confirmation=AlertDialog.Builder(this).setTitle(title).setMessage(message)
-            .setNegativeButton(negative){_,_->if(token==generation) no()}
-            .setPositiveButton(positive){_,_->if(token==generation) yes()}.create()
-        confirmation!!.setOnShowListener {
-            val dialog=confirmation ?: return@setOnShowListener
-            fun font(v:View) { if(v is TextView) v.typeface=mono();if(v is android.view.ViewGroup) for(i in 0 until v.childCount) font(v.getChildAt(i)) }
-            dialog.window?.decorView?.let(::font)
+        val panel=column().apply { setPadding(dp(20),dp(20),dp(20),dp(20)); setBackgroundColor(0xff0c0c0c.toInt()) }
+        panel.addView(textView(title,32,bold=true),params())
+        panel.addView(textView(message,20),params(top=12,bottom=16))
+        val dialog=AlertDialog.Builder(this).setView(panel).create()
+        confirmation=dialog
+        val actions=LinearLayout(this).apply {
+            orientation=if(resources.configuration.screenWidthDp>resources.configuration.screenHeightDp && resources.configuration.fontScale<=1.3f) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         }
-        confirmation!!.show()
+        fun addAction(label:String,primary:Boolean,call:()->Unit) {
+            val control=actionButton(label,primary) {
+                if(token==generation && confirmation===dialog) { dialog.dismiss();confirmation=null;call() }
+                else dialog.dismiss()
+            }
+            if(actions.orientation==LinearLayout.HORIZONTAL)
+                actions.addView(control,LinearLayout.LayoutParams(0,-2,1f).apply { leftMargin=if(actions.childCount==0) 0 else dp(8) })
+            else actions.addView(control,params(top=if(actions.childCount==0) 0 else 8))
+        }
+        // Safety action is the prominent first choice. No action on dismiss/back.
+        addAction(negative,true,no)
+        addAction(positive,false,yes)
+        panel.addView(actions,params())
+        dialog.setOnDismissListener { if(confirmation===dialog) confirmation=null }
+        dialog.show()
+        dialog.window?.apply {
+            addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            setBackgroundDrawable(outline(0xff0c0c0c.toInt(),0xff9b9b9b.toInt()))
+            setLayout(min(resources.displayMetrics.widthPixels-dp(32),dp(352)),ViewGroup.LayoutParams.WRAP_CONTENT)
+            setDimAmount(.85f)
+            decorView.elevation=0f
+        }
     }
     private fun progress(title:String):Pair<TextView,TextView> {
         page(title,"SCAN")
-        val frame=FrameLayout(this)
-        frame.addView(app.pure.cleaner.ui.PrecisionView(this,true),FrameLayout.LayoutParams(-1,-1))
-        val number=textView("Проверено\n0",32).apply {
-            gravity=Gravity.CENTER;setBackgroundColor(0xf5000000.toInt());setPadding(dp(8),dp(8),dp(8),dp(8))
+        animation=PrecisionView(this,true)
+        feature.addView(animation!!,LinearLayout.LayoutParams(-1,-1))
+        root.addLine(0,10)
+        val first=number("0")
+        val second:TextView
+        if(title=="DELETE") {
+            root.addView(metric("Удалено",first),params(bottom=8))
+            deleteValues=listOf(statLine("Пропущено"),statLine("Ошибки"),statLine("Не подтверждено"))
+            second=deleteValues.first()
+        } else {
+            val found=number("0")
+            val left=metric("Проверено",first); val right=metric("Найдено",found)
+            root.addView(PrecisionMetrics(this,left,right,first,found),params(bottom=8))
+            second=found
         }
-        frame.addView(number,FrameLayout.LayoutParams(-1,-2,Gravity.CENTER))
-        root.addView(frame,LinearLayout.LayoutParams(-1,0,1f))
-        val details=label("",16)
         val began=SystemClock.elapsedRealtime()
         val token=generation
+        val clock=timer!!
         val task=object:Runnable {
             override fun run() {
                 if(token!=generation) return
-                status.text=title+"  "+TerminalPresentation.elapsed(SystemClock.elapsedRealtime()-began)
-                status.postDelayed(this,1000)
+                clock.text=TerminalPresentation.elapsed(SystemClock.elapsedRealtime()-began)
+                clock.postDelayed(this,1000)
             }
         }
-        tickerTask=task;tickerView=status;status.post(task)
-        return number to details
+        tickerTask=task;tickerView=clock;clock.post(task)
+        return first to second
+    }
+    private fun eventLog():PrecisionLog = PrecisionLog(this).also {
+        screen.logs=it
+        root.addView(it,params())
+    }
+    private fun stopping(control:Button) {
+        control.isEnabled=false
+        stopTicker()
+        animation?.setRunning(false)
+        scanStop?.cancel()
+        status.text="STOPPING"
     }
     private fun preview(mode:ScanMode,resume:Boolean) {
         hideKeyboard();consent=null
         val (number,details)=progress(if(mode==ScanMode.FULL) "FULL_SCAN" else "QUICK_SCAN")
         val token=generation
-        val log=label("",16)
+        val log=eventLog()
         val lines=ArrayDeque<String>()
         var previousMatches:Long?=null
-        log.maxLines=5
-        log.ellipsize=android.text.TextUtils.TruncateAt.END
-        log.visibility=if(resources.configuration.screenHeightDp<600 || resources.configuration.fontScale>1.3f) View.GONE else View.VISIBLE
-        button("Остановить",fixed=true) { it.isEnabled=false;stopTicker();scanStop?.cancel();status.text="STOPPING" }
+        button("Остановить",fixed=true) { stopping(it) }
         scanStop=gateway?.startScan(mode,resume,{ e ->
             if(token!=generation) return@startScan
-            number.text="Проверено\n"+e.counts.checked
-            details.text="Найдено "+e.counts.matched
+            number.text=e.counts.checked.toString()
+            details.text=e.counts.matched.toString()
             val line=when(e.operation) {
                 "LIST" -> "0x01 SESSION_OK"
                 "CHAT" -> "0x02 CHAT_OPEN"
@@ -269,8 +434,7 @@ class MainActivity : Activity() {
             previousMatches?.let { if(e.counts.matched>it) lines.addLast("0x05 MATCH +"+(e.counts.matched-it)) }
             previousMatches=e.counts.matched
             while(lines.size>4) lines.removeFirst()
-            log.text=lines.joinToString("\n")+"\n> _"
-            log.visibility=if(resources.configuration.screenHeightDp<600 || resources.configuration.fontScale>1.3f) View.GONE else View.VISIBLE
+            log.events(lines)
         },{ result ->
             if(token!=generation) return@startScan
             scanStop=null
@@ -288,42 +452,49 @@ class MainActivity : Activity() {
         val code=when {info==null -> "ERROR";result.outcome==Outcome.STOPPED -> "STOP";partial && info?.consent?.candidates?.isNotEmpty()==true -> "PARTIAL";partial -> "ERROR";else -> "DONE"}
         page("[ $code ]","RESULT")
         consent=info?.consent
-        label("Найдено "+(info?.consent?.candidates?.size ?: 0),32)
-        label("Проверено "+result.counts.checked+"   Чатов "+result.counts.chats+"\nОшибки "+result.counts.errors,16)
-        if(info==null) label("STORE_ERROR",16)
-        else if(info.uncertain>0) label("Не подтверждено "+info.uncertain,16)
-        result.code?.let { label(it,16) }
+        resultHero("Найдено",(info?.consent?.candidates?.size ?: 0).toString())
+        val rowSize=if(resources.configuration.fontScale>=1.8f || resources.configuration.screenHeightDp<600) 20 else 24
+        statLine("Проверено",result.counts.checked.toString(),rowSize)
+        statLine("Чатов",result.counts.chats.toString(),rowSize)
+        statLine("Ошибки",result.counts.errors.toString(),rowSize)
+        if(info==null) label("STORE_ERROR",20)
+        else if(info.uncertain>0) statLine("Не подтверждено",info.uncertain.toString(),20)
+        when(code) {
+            "PARTIAL" -> label("Проверка завершена частично.",20)
+            "STOP" -> label("Операция остановлена.",20)
+            "ERROR" -> label("Не удалось завершить операцию.",20)
+        }
+        result.code?.let { if(it!="STORE_ERROR" || info!=null) label(it,20) }
         button("Удалить найденное",primary=true,fixed=true){confirmDelete()}.isEnabled=info!=null && info.consent.candidates.isNotEmpty() && result.code !in setOf("STORE_ERROR","INTERNAL","QUEUE_LIMIT")
         button("Назад",fixed=true){home(false)}
     }
     private fun confirmDelete() {
         val snapshot=consent ?: return
         if(snapshot.candidates.isEmpty()) return
-        showDialog("Удалить найденное?","Удалить "+snapshot.candidates.size+" найденных сообщений для всех? Это необратимо, фильтр может ошибаться.","Удалить",{delete(snapshot)})
+        showDialog("Удалить найденное?","Удалить "+snapshot.candidates.size+" найденных сообщений для всех? Это необратимо. Фильтр может ошибаться.","Удалить",{delete(snapshot)})
     }
     private fun delete(snapshot:DeleteConsent) {
         consent=null
-        val (number,details)=progress("DELETE")
+        val (number,_)=progress("DELETE")
         activePage="DELETE_PROGRESS"
-        number.text="Удалено\n0"
         val token=generation
-        val log=label("",16)
-        log.maxLines=5;log.ellipsize=android.text.TextUtils.TruncateAt.END
-        log.visibility=if(resources.configuration.screenHeightDp<600 || resources.configuration.fontScale>1.3f) View.GONE else View.VISIBLE
+        val log=eventLog()
         val lines=ArrayDeque<String>()
         var previous=DeleteResult(Outcome.DONE)
-        button("Остановить",fixed=true) {it.isEnabled=false;stopTicker();scanStop?.cancel();status.text="STOPPING"}
+        button("Остановить",fixed=true) { stopping(it) }
         scanStop=gateway?.startDelete(snapshot,{r ->
             if(token==generation) {
-                number.text="Удалено\n"+r.deleted
-                details.text="Пропущено "+r.skipped+"   Ошибки "+r.errors+"\nНе подтверждено "+r.unconfirmed
+                number.text=r.deleted.toString()
+                deleteValues[0].text=r.skipped.toString()
+                deleteValues[1].text=r.errors.toString()
+                deleteValues[2].text=r.unconfirmed.toString()
                 if(r.deleted>previous.deleted) lines.addLast("DELETE +"+(r.deleted-previous.deleted))
                 if(r.skipped>previous.skipped) lines.addLast("SKIP +"+(r.skipped-previous.skipped))
                 if(r.errors>previous.errors) lines.addLast("ERROR "+(r.code ?: "DELETE"))
                 if(r.unconfirmed>previous.unconfirmed) lines.addLast("UNCONFIRMED +"+(r.unconfirmed-previous.unconfirmed))
                 previous=r
                 while(lines.size>4) lines.removeFirst()
-                log.text=lines.joinToString("\n")+"\n> _"
+                log.events(lines)
             }
         },{r ->
             if(token==generation) {
@@ -335,13 +506,22 @@ class MainActivity : Activity() {
     }
     private fun showDeleteResult(r:DeleteResult) {
         page("[ "+when(r.outcome){Outcome.DONE->"DONE";Outcome.STOPPED->"STOP";Outcome.FAILED->"ERROR"}+" ]","DELETE_RESULT")
-        label("Удалено "+r.deleted,32)
-        label("Пропущено "+r.skipped+"   Ошибки "+r.errors+"\nНе подтверждено "+r.unconfirmed,16)
-        r.code?.let {label(it,16)}
+        resultHero("Удалено",r.deleted.toString())
+        val rowSize=if(resources.configuration.fontScale>=1.8f || resources.configuration.screenHeightDp<600) 20 else 24
+        statLine("Пропущено",r.skipped.toString(),rowSize)
+        statLine("Ошибки",r.errors.toString(),rowSize)
+        statLine("Не подтверждено",r.unconfirmed.toString(),20)
+        when(r.outcome) {
+            Outcome.STOPPED -> label("Операция остановлена.",20)
+            Outcome.FAILED -> label("Не удалось завершить операцию.",20)
+            else -> Unit
+        }
+        r.code?.let {label(it,20)}
         button("На главный экран",primary=true,fixed=true){home(false)}
     }
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
+        if(authStepBack?.invoke()==true) return
         if(scanStop!=null) {
             scanStop?.cancel()
             return
@@ -349,7 +529,7 @@ class MainActivity : Activity() {
         if(activePage=="RESULT" || activePage=="DELETE_RESULT") {home(false);return}
         super.onBackPressed()
     }
-    override fun onStop(){confirmation?.dismiss();confirmation=null;consent=null;stopTicker();scanStop?.cancel();gateway?.stopForegroundWork();super.onStop()}
+    override fun onStop(){confirmation?.dismiss();confirmation=null;consent=null;stopTicker();animation?.setRunning(false);scanStop?.cancel();gateway?.stopForegroundWork();super.onStop()}
     override fun onRestart() { super.onRestart(); if(scanStop==null && state is TdApi.AuthorizationStateReady) home() }
     override fun onDestroy() { stopTicker();generation++;scanStop?.cancel(); gateway?.close(); super.onDestroy() }
 }
