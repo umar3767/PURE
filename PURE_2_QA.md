@@ -16,3 +16,9 @@ Baseline source: de9332168fb4dc922f781c74272e8ed7ca8d2a36.
 - FAIL (previous commit 6b0542bb, run 46805929430): 52/53 JVM tests passed; benchmark baseline incompatible scope. Corrected fixture; rerun required.
 - PASS (previous CI): source safety and upgrade guards. Lint/device QA skipped after failed test.
 - Pending: new CI run, visual and migration device checks, permanent signing. No real-account verification.
+
+## CI 46809387692 (f7e62559)
+- PASS: source safety and schema upgrade checks, all 53 JVM tests including 100k benchmark, debug and unsigned release assembly, lintDebug and lintRelease.
+- BLOCKED: Android instrumentation not executed. Emulator 37.3.10.0 terminated immediately: `Software CPU emulation (-accel off) is not supported`. The subsequent boot timeout was a symptom, not a UI failure.
+- FIX PENDING VERIFICATION: upstream KVM udev setup, explicit hardware acceleration, permission preflight and bounded 900 s boot timeout. No device assertions or release gates removed.
+- NOT RUN in this CI: post-device native/zipalign verification, APK artifact publication and signing. Real Telegram operations and actual same-key upgrade remain unverified.

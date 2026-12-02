@@ -56,12 +56,25 @@ jobs:
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
       - name: Static analysis
         run: gradle --no-daemon :app:lintDebug :app:lintRelease
+      - name: Enable KVM for synthetic Android device QA
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm || { echo "::error::Hosted runner lacks /dev/kvm; device QA cannot start"; exit 1; }
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
       - name: Synthetic Android device QA
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
           arch: x86_64
           target: default
+          disable-linux-hw-accel: false
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel on
           disable-animations: true
           script: |
             bash scripts/device-qa.sh
