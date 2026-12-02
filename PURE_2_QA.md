@@ -67,3 +67,11 @@ Baseline source: de9332168fb4dc922f781c74272e8ed7ca8d2a36.
 - FAIL: screen instrumentation at line 40 no-scroll assertion; logcat in artifact 15585532304 confirms AssertionFailedError on UI thread, runner reported process crash. Second window focus before assertion is consistent with AlertDialog framework scroll wrapper; exact offending class not recorded, hypothesis pending verification.
 - FIX: custom Dialog with no standard AlertDialog wrapper; FLAG_SECURE before show, same cancel/delete consent callbacks. Test no-scroll on actual app content including custom dialog, not platform decor. UI assertion failures propagate back to runner with screen names; screenshot recorded before assertions, valid partial screenshots exported on failure. No checks removed or relaxed for app-owned content.
 - NOT RUN: remaining layouts, final native alignment, artifact publication, signing, real Telegram. New CI required.
+
+
+## Design CI #30 — 46846093678 (750a5be)
+- PASS: full branch CI, source guards, compilation, debug/unsigned release assembly; parsed all 9 JVM XML reports: 53 tests, 0 failures/errors; both lint XML reports 0 errors, 53 warnings each.
+- PASS: emulator device tests, 3/3 at each of 320x568, 360x640, 393x873, 430x932 (scale 1), 393x873 at 1.3 and 2.0, 640x360 at 1.3; total 21/21. QA archive contains 49 PNG frames. Previous no-scroll failure no longer reproduces.
+- PASS: ARM64 library presence, ELF 16 KiB alignment, release zipalign, debug APK artifact upload.
+- VISUAL OPEN: dominant background in each 393x873-1.0 main-screen PNG is #1F1F1F (measured from image pixels), not #000000. Cause unverified; distinguish software capture from physical device rendering. Synthetic HOME both disabled because gateway absent. No full visual fidelity PASS. IME/live motion/real device and warnings require further review.
+- NOT RUN: owner-key signing deliberately skipped on design branch; same-certificate upgrade, real Telegram. Debug artifact 15586003983; QA artifact 15585534664. Main not merged.
