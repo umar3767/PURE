@@ -38,7 +38,7 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
             val root=window.decorView
             val views=all(root)
             assertTrue(views.none {it is android.widget.ScrollView || it is android.widget.HorizontalScrollView})
-            for(b in views.filterIsInstance<Button>().filter {it.visibility==View.VISIBLE}) {
+            for(b in views.filterIsInstance<Button>().filter {it.isShown}) {
                 val rect=android.graphics.Rect();assertTrue("Visible action: ${b.text}",b.getGlobalVisibleRect(rect))
                 assertEquals("Unclipped action: ${b.text}",b.height,rect.height())
                 assertEquals("Unclipped width: ${b.text}",b.width,rect.width())
