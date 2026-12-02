@@ -25,17 +25,33 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
         method.isAccessible=true;method.invoke(activity,*args)
     }
     private fun all(v:View):List<View> = listOf(v)+if(v is ViewGroup) (0 until v.childCount).flatMap {all(v.getChildAt(it))} else emptyList()
-    private fun capture(name:String) {
+    private fun capture(name:String, dialog:Boolean=false) {
         instrumentation.waitForIdleSync()
         instrumentation.runOnMainSync {
             // Test-only software render of synthetic UI; production FLAG_SECURE stays set.
             assertTrue(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
-            val root=activity.window.decorView
+            val window=if(dialog) {
+                val f=MainActivity::class.java.getDeclaredField("confirmation").apply { isAccessible=true }
+                (f.get(activity) as android.app.AlertDialog).window!!
+            } else activity.window
+            assertTrue(window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+            val root=window.decorView
             val views=all(root)
             assertTrue(views.none {it is android.widget.ScrollView || it is android.widget.HorizontalScrollView})
             for(b in views.filterIsInstance<Button>().filter {it.visibility==View.VISIBLE}) {
                 val rect=android.graphics.Rect();assertTrue("Visible action: ${b.text}",b.getGlobalVisibleRect(rect))
                 assertEquals("Unclipped action: ${b.text}",b.height,rect.height())
+                assertEquals("Unclipped width: ${b.text}",b.width,rect.width())
+                assertTrue("Touch size: ${b.text}",b.height>=48*activity.resources.displayMetrics.density)
+            }
+            val graphs=views.filterIsInstance<app.pure.cleaner.ui.PrecisionView>()
+            for(graph in graphs) {
+                val area=android.graphics.Rect()
+                if(!graph.getGlobalVisibleRect(area)) continue
+                for(t in views.filterIsInstance<TextView>().filter {it.isShown && it.text.isNotEmpty()}) {
+                    val tr=android.graphics.Rect()
+                    if(t.getGlobalVisibleRect(tr)) assertFalse("Graphic overlaps text: ${t.text}",android.graphics.Rect.intersects(area,tr))
+                }
             }
             val bitmap=Bitmap.createBitmap(root.width,root.height,Bitmap.Config.ARGB_8888)
             root.draw(Canvas(bitmap))
@@ -45,26 +61,63 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
         }
     }
     fun testScreensAndRealCyrillicFont() {
-        instrumentation.runOnMainSync { invoke("home",false) }
+        instrumentation.runOnMainSync { invoke("setup") }
+        capture("AUTH")
+        instrumentation.runOnMainSync {
+            val fields=all(activity.window.decorView).filterIsInstance<android.widget.EditText>().filter {it.isShown}
+            if(fields.size==2) {
+                assertEquals(fields[0].width,fields[1].width)
+                assertEquals(fields[0].height,fields[1].height)
+            }
+            invoke("home",false)
+        }
         capture("HOME")
         instrumentation.runOnMainSync {
             val buttons=all(activity.window.decorView).filterIsInstance<Button>()
             assertEquals(listOf("Полная проверка","Быстрая проверка"),buttons.map {it.text.toString()})
             assertEquals(buttons[0].height,buttons[1].height)
+            assertEquals(buttons[0].width,buttons[1].width)
+            assertFalse("Synthetic QUICK must be disabled",buttons[1].isEnabled)
             invoke("progress","FULL_SCAN")
+            val metrics=all(activity.window.decorView).filterIsInstance<TextView>().filter {it.javaClass.simpleName=="PrecisionNumber"}
+            assertEquals(2,metrics.size)
+            metrics[0].text="100000"; metrics[1].text="999"
         }
         capture("SCAN")
+        instrumentation.runOnMainSync {
+            val metrics=all(activity.window.decorView).filterIsInstance<TextView>().filter {it.javaClass.simpleName=="PrecisionNumber"}
+            assertEquals(metrics[0].textSize,metrics[1].textSize,0.01f)
+            val stop=all(activity.window.decorView).filterIsInstance<Button>().single { it.text.toString()=="Остановить" }
+            stop.performClick()
+            assertFalse(stop.isEnabled)
+            assertTrue(all(activity.window.decorView).filterIsInstance<TextView>().any {it.text.toString()=="STOPPING"})
+        }
         val c=Candidate(999,1,1,ChatKind.PRIVATE,1,0,"synthetic","run")
         instrumentation.runOnMainSync {
             val info=TelegramGateway.HomeState(Saved(),DeleteConsent(999,listOf(c)),null,0)
             invoke("scanResult",ScanResult(Outcome.DONE,Counts(checked=100,matched=1)),info)
         }
         capture("RESULT")
+        instrumentation.runOnMainSync { invoke("confirmDelete") }
+        capture("CONFIRM",true)
         instrumentation.runOnMainSync {
+            val f=MainActivity::class.java.getDeclaredField("confirmation").apply { isAccessible=true }
+            val dialog=f.get(activity) as android.app.AlertDialog
+            val buttons=all(dialog.window!!.decorView).filterIsInstance<Button>()
+            assertEquals(listOf("Отмена","Удалить"),buttons.filter {it.isShown}.map {it.text.toString()})
+            assertTrue(all(dialog.window!!.decorView).filterIsInstance<TextView>().any {
+                it.text.toString().contains("1 найденных сообщений для всех") && it.text.toString().contains("необратимо")
+            })
+            buttons.single {it.text.toString()=="Отмена"}.performClick()
             val font=activity.resources.getFont(R.font.terminus)
             val p=android.graphics.Paint().apply {typeface=font;textSize=32f}
             for(cyrillic in listOf("Ё","ё","Й","й","А","я")) assertTrue(p.hasGlyph(cyrillic))
             assertEquals(p.measureText("П"),p.measureText("I"),0.01f)
+            val bold=activity.resources.getFont(R.font.terminus_bold)
+            val b=android.graphics.Paint().apply {typeface=bold;textSize=32f}
+            for(cyrillic in listOf("Ё","ё","Й","й","А","я")) assertTrue(b.hasGlyph(cyrillic))
+            assertEquals(b.measureText("П"),b.measureText("I"),0.01f)
+            assertTrue("Real bold font weight",bold.isBold)
             invoke("progress","DELETE")
         }
         capture("DELETE_PROGRESS")

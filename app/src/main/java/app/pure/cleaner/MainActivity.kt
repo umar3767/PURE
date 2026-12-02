@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.os.Bundle
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.content.res.ColorStateList
@@ -15,7 +14,6 @@ import android.os.Build
 import android.view.inputmethod.InputMethodManager
 import android.content.Context
 import app.pure.cleaner.ui.*
-import android.graphics.drawable.ColorDrawable
 import android.view.ViewGroup
 import kotlin.math.min
 import android.os.SystemClock
@@ -53,6 +51,7 @@ class MainActivity : Activity() {
     private var authIntro: TextView? = null
     private var authStepBack: (() -> Boolean)? = null
     private var deleteValues: List<TextView> = emptyList()
+    private lateinit var scanLog: PrecisionLog
     private fun boldMono() = resources.getFont(R.font.terminus_bold)
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
     private fun mono() = resources.getFont(R.font.terminus)
@@ -111,8 +110,7 @@ class MainActivity : Activity() {
                 authIntro = textView("",20,muted).apply { gravity = Gravity.CENTER; visibility = View.GONE }
                 header.addView(authIntro!!,params(top = 8))
                 status = textView("",20).apply { gravity = Gravity.CENTER; visibility = View.GONE }
-                root.addView(status,params())
-            }
+                }
             "SCAN" -> {
                 status = textView(message, if (resources.configuration.fontScale >= 1.8f) 20 else 24)
                 timer = textView("00:00", if (resources.configuration.fontScale >= 1.8f) 20 else 24,muted)
@@ -143,6 +141,12 @@ class MainActivity : Activity() {
     private fun setStatus(value: String) {
         status.text = value
         if (activePage == "AUTH" || activePage == "HOME") status.visibility = if (value.isEmpty()) View.GONE else View.VISIBLE
+        if (activePage == "AUTH") {
+            if(status.parent == null) root.addView(status,params(top=4))
+            for(i in 0 until root.childCount) {
+                (root.getChildAt(i) as? EditText)?.isActivated = value.isNotEmpty()
+            }
+        }
     }
     private fun intro(title: String, description: String) {
         authTitle?.text = title
@@ -155,6 +159,7 @@ class MainActivity : Activity() {
         typeface=mono(); isSingleLine=true; textSize=24f
         includeFontPadding=false
         background=StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_activated),outline(Color.BLACK,Color.WHITE))
             addState(intArrayOf(android.R.attr.state_focused),outline(Color.BLACK,Color.WHITE))
             addState(intArrayOf(),outline())
         }
@@ -216,6 +221,7 @@ class MainActivity : Activity() {
         // Existing two values only; narrow IME view can show one at a time.
         val id = input("API ID", InputType.TYPE_CLASS_NUMBER)
         val hash = input("API hash", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, true)
+        root.addView(status,params(top=4))
         var compact = false
         var second = false
         fun failFormat() {
@@ -289,6 +295,7 @@ class MainActivity : Activity() {
         }
         intro(title,description)
         val field = input(fieldHint,type,true)
+        root.addView(status,params(top=4))
         screen.onAvailableHeight={ available,_ ->
             authIntro?.visibility=if(available<dp(250)) View.GONE else View.VISIBLE
         }
@@ -338,8 +345,11 @@ class MainActivity : Activity() {
     private fun showDialog(title:String,message:String,positive:String,yes:()->Unit,negative:String="Отмена",no:()->Unit={}) {
         confirmation?.dismiss()
         val token=generation
-        val panel=column().apply { setPadding(dp(20),dp(20),dp(20),dp(20)); setBackgroundColor(0xff0c0c0c.toInt()) }
-        panel.addView(textView(title,32,bold=true),params())
+        val wide=resources.configuration.screenWidthDp>resources.configuration.screenHeightDp
+        val compact=resources.configuration.fontScale>=1.8f || resources.configuration.screenHeightDp<400
+        val padding=if(compact) 12 else 20
+        val panel=column().apply { setPadding(dp(padding),dp(padding),dp(padding),dp(padding)); setBackgroundColor(0xff0c0c0c.toInt()) }
+        panel.addView(textView(title,if(compact) 24 else 32,bold=true),params())
         panel.addView(textView(message,20),params(top=12,bottom=16))
         val dialog=AlertDialog.Builder(this).setView(panel).create()
         confirmation=dialog
@@ -364,7 +374,7 @@ class MainActivity : Activity() {
         dialog.window?.apply {
             addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             setBackgroundDrawable(outline(0xff0c0c0c.toInt(),0xff9b9b9b.toInt()))
-            setLayout(min(resources.displayMetrics.widthPixels-dp(32),dp(352)),ViewGroup.LayoutParams.WRAP_CONTENT)
+            setLayout(min(resources.displayMetrics.widthPixels-dp(if(wide) 48 else 32),dp(if(wide) 560 else 352)),ViewGroup.LayoutParams.WRAP_CONTENT)
             setDimAmount(.85f)
             decorView.elevation=0f
         }
@@ -397,6 +407,8 @@ class MainActivity : Activity() {
             }
         }
         tickerTask=task;tickerView=clock;clock.post(task)
+        scanLog=eventLog()
+        button("Остановить",fixed=true) { stopping(it) }
         return first to second
     }
     private fun eventLog():PrecisionLog = PrecisionLog(this).also {
@@ -414,10 +426,9 @@ class MainActivity : Activity() {
         hideKeyboard();consent=null
         val (number,details)=progress(if(mode==ScanMode.FULL) "FULL_SCAN" else "QUICK_SCAN")
         val token=generation
-        val log=eventLog()
+        val log=scanLog
         val lines=ArrayDeque<String>()
         var previousMatches:Long?=null
-        button("Остановить",fixed=true) { stopping(it) }
         scanStop=gateway?.startScan(mode,resume,{ e ->
             if(token!=generation) return@startScan
             number.text=e.counts.checked.toString()
@@ -478,10 +489,9 @@ class MainActivity : Activity() {
         val (number,_)=progress("DELETE")
         activePage="DELETE_PROGRESS"
         val token=generation
-        val log=eventLog()
+        val log=scanLog
         val lines=ArrayDeque<String>()
         var previous=DeleteResult(Outcome.DONE)
-        button("Остановить",fixed=true) { stopping(it) }
         scanStop=gateway?.startDelete(snapshot,{r ->
             if(token==generation) {
                 number.text=r.deleted.toString()
@@ -523,7 +533,8 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         if(authStepBack?.invoke()==true) return
         if(scanStop!=null) {
-            scanStop?.cancel()
+            val stop=(0 until footer.childCount).map { footer.getChildAt(it) }.filterIsInstance<Button>().firstOrNull()
+            if(stop!=null) stopping(stop) else scanStop?.cancel()
             return
         }
         if(activePage=="RESULT" || activePage=="DELETE_RESULT") {home(false);return}

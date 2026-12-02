@@ -44,3 +44,9 @@ Baseline source: de9332168fb4dc922f781c74272e8ed7ca8d2a36.
 - PASS: compile, 53 JVM tests, both lint tasks, source/upgrade checks; API 35 boot and 3/3 instrumentation tests on first layout.
 - FAIL: shell validator malformed grep pattern after test success; screenshot and remaining layouts not reached.
 - FIX: literal anchored report checks and exact success count. Local bash -n and four synthetic report validation cases PASS. Await new CI for end-to-end validation. Signing, actual same-key upgrade and live Telegram remain unverified.
+
+
+## PRECISION B + PATHS design branch
+- Source implementation committed separately; inspect branch diff before merge. Existing regression gates preserved, added native checks for AUTH field dimensions, HOME action equality, independent graphic rectangles, STOPPING, shared numeric size, true bold Cyrillic, explicit confirmation and cancellation. Device sweep expanded to 430x932, 393x873 scale 1.3 and 2.0. No new tests claimed PASS until executed.
+- PASS (font data only, not Android): converted 1,356 bold glyphs against pinned original BDF/cmap; nonempty outlines for required Cyrillic and Latin/digits; whole-font checksum 0xB1B0AFBA. FontTools --bold can regenerate equivalent outlines/metadata (not guaranteed byte-identical to initial outline encoder).
+- BLOCKED locally: git clone DNS; no local Android SDK/Gradle. NOT RUN: Kotlin Android compile, lint, JVM regressions, emulator checks, actual font render, native FPS, screenshot comparison, same-key upgrade, signing, live Telegram. Extreme font-scale/IME layout and sequential fallback need native validation. Do not treat design mockup QA or old baseline CI as evidence for new UI.

@@ -146,11 +146,12 @@ internal class PrecisionPage(
 
 /** Keep whole numeric values and use approved size steps, retaining system font scaling. */
 internal class PrecisionNumber(context: Context, private val sizes: IntArray) : TextView(context) {
+    var maxSp: Int = sizes.first()
     init { gravity = Gravity.CENTER; includeFontPadding = false; breakStrategy = 0; hyphenationFrequency = 0 }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val available = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
         val probe = android.text.TextPaint(paint)
-        val chosen = sizes.firstOrNull { s -> probe.textSize = context.sp(s); probe.measureText(text.toString()) <= available } ?: sizes.last()
+        val chosen = sizes.firstOrNull { s -> probe.textSize = context.sp(s); s <= maxSp && probe.measureText(text.toString()) <= available } ?: sizes.last()
         val px = context.sp(chosen)
         if (abs(textSize - px) > .1f) setTextSize(TypedValue.COMPLEX_UNIT_SP, chosen.toFloat())
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -167,7 +168,7 @@ internal class PrecisionLog(context: Context) : LinearLayout(context) {
     private var lines: List<String> = emptyList()
     private var count = -1
     init { orientation = VERTICAL; addLine(12, 8); addView(text, LayoutParams(-1, -2)); capacity(0) }
-    fun events(value: Collection<String>) { lines = value.takeLast(4); render() }
+    fun events(value: Collection<String>) { lines = value.toList().takeLast(4); render() }
     fun capacity(value: Int) {
         if (value == count) return
         count = value
@@ -179,42 +180,57 @@ internal class PrecisionLog(context: Context) : LinearLayout(context) {
 
 /** Stack header/metrics when their actual Terminus widths require it. */
 internal class PrecisionHeader(context: Context, private val first: TextView, private val second: TextView) : LinearLayout(context) {
-    init { gravity = Gravity.CENTER_VERTICAL; addView(first); addView(second) }
+    private var previousStack: Boolean? = null
+    init { gravity = Gravity.CENTER_VERTICAL; addView(first); addView(second); second.gravity = Gravity.END }
     override fun onMeasure(w: Int, h: Int) {
         val available = MeasureSpec.getSize(w)
         val stack = first.paint.measureText(first.text.toString()) + second.paint.measureText(second.text.toString()) + context.dp(8) > available
-        orientation = if (stack) VERTICAL else HORIZONTAL
-        if (stack) {
-            first.layoutParams = LayoutParams(-1, -2)
-            second.layoutParams = LayoutParams(-1, -2)
-        } else {
-            first.layoutParams = LayoutParams(0, -2, 1f)
-            second.layoutParams = LayoutParams(-2, -2)
+        if (previousStack != stack) {
+            previousStack = stack
+            orientation = if (stack) VERTICAL else HORIZONTAL
+            if (stack) {
+                first.layoutParams = LayoutParams(-1, -2)
+                second.layoutParams = LayoutParams(-1, -2)
+            } else {
+                first.layoutParams = LayoutParams(0, -2, 1f)
+                second.layoutParams = LayoutParams(-2, -2)
+            }
         }
-        second.gravity = Gravity.END
         super.onMeasure(w, h)
     }
 }
 
 internal class PrecisionMetrics(context: Context,
     private val a: LinearLayout, private val b: LinearLayout,
-    private val an: TextView, private val bn: TextView
+    private val an: PrecisionNumber, private val bn: PrecisionNumber
 ) : LinearLayout(context) {
     private val divider = context.line()
+    private var previousStack: Boolean? = null
     init { addView(a); addView(divider); addView(b); gravity = Gravity.CENTER }
     override fun onMeasure(w: Int, h: Int) {
         val available = MeasureSpec.getSize(w)
         val probe = android.text.TextPaint(an.paint).apply { textSize = context.sp(24) }
         val need = max(probe.measureText(an.text.toString()), probe.measureText(bn.text.toString()))
         val stack = resources.configuration.fontScale >= 1.8f || need > available / 2 - context.dp(16)
-        orientation = if (stack) VERTICAL else HORIZONTAL
-        if (stack) {
-            a.layoutParams = LayoutParams(-1, -2); divider.layoutParams = LayoutParams(-1, context.dp(1)).apply { topMargin = context.dp(4); bottomMargin = context.dp(4) }
-            b.layoutParams = LayoutParams(-1, -2)
-        } else {
-            a.layoutParams = LayoutParams(0, -2, 1f).apply { rightMargin = context.dp(8) }
-            divider.layoutParams = LayoutParams(context.dp(1), -1)
-            b.layoutParams = LayoutParams(0, -2, 1f).apply { leftMargin = context.dp(8) }
+        val limit = if (stack) available else (available - context.dp(17)) / 2
+        val wide = resources.configuration.screenWidthDp > resources.configuration.screenHeightDp
+        val ceiling = if (stack || wide) 32 else 48
+        val shared = intArrayOf(48,40,32,24).firstOrNull {
+            probe.textSize = context.sp(it)
+            it <= ceiling && max(probe.measureText(an.text.toString()), probe.measureText(bn.text.toString())) <= limit
+        } ?: 24
+        an.maxSp = shared; bn.maxSp = shared
+        if (previousStack != stack) {
+            previousStack = stack
+            orientation = if (stack) VERTICAL else HORIZONTAL
+            if (stack) {
+                a.layoutParams = LayoutParams(-1, -2); divider.layoutParams = LayoutParams(-1, context.dp(1)).apply { topMargin = context.dp(4); bottomMargin = context.dp(4) }
+                b.layoutParams = LayoutParams(-1, -2)
+            } else {
+                a.layoutParams = LayoutParams(0, -2, 1f).apply { rightMargin = context.dp(8) }
+                divider.layoutParams = LayoutParams(context.dp(1), -1)
+                b.layoutParams = LayoutParams(0, -2, 1f).apply { leftMargin = context.dp(8) }
+            }
         }
         super.onMeasure(w, h)
     }

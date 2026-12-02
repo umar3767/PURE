@@ -1,5 +1,7 @@
 # PURE 2.0 — MASTER SPEC / IMPLEMENTATION PROMPT
 
+> Visual supersession (owner approved 2026-12-02): the authoritative UI reconstruction is design/APPROVED.md, HOME B + PATHS. MATRIX CORE is cancelled. All previous visual requirements conflicting with the approved reconstruction are superseded; functional, architecture, privacy and security requirements remain in force.
+
 ## 0. Поручение агенту
 
 Ты — ведущий Android/Kotlin-инженер, UI/UX-дизайнер и QA-инженер. Реализуй полностью PURE 2.0 в существующем репозитории `umar3767/PURE`. Это одно поручение на полный цикл: аудит → реализация → тесты → исправления → сборка → публикация коммита. Не ограничивайся планом, прототипом, макетами или рекомендациями. Не запрашивай утверждение промежуточных этапов. При техническом блокере выполни всё независимое от него и зафиксируй точную причину. Не подменяй реальные результаты демонстрационными.
