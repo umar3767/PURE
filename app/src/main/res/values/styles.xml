@@ -2,7 +2,6 @@
     <style name="PureTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">@font/terminus</item>
         <item name="android:windowBackground">#000000</item>
-        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:colorBackground">#000000</item>
         <item name="android:colorAccent">#FFFFFF</item>
         <item name="android:textColorPrimary">#FFFFFF</item>

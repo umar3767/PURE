@@ -43,3 +43,6 @@ Final polish after green CI #30: software screenshots show #1F1F1F instead of #0
 
 
 Expanded final QA on baseline 393x873 scale 1: all five existing auth forms, actual format error, native IME visibility and action/field bounds, and both actual motion renderers with animator scale on/off (restored in finally). 7 additional baseline screenshots required. Existing 7-configuration suite and 3 tests per configuration preserved. STOPPING freezes last rendered phase instead of jumping. These new checks are not yet executed. Physical-device FPS, same-key update and real-account behavior remain separate gates.
+
+
+CI 46850232501 (67c89a7, job 143352748978): source audit, compilation, unit tests and debug/unsigned release builds PASS. Both lint XML reports from artifact 15589217245 contain 4 errors and 45 warnings: one NewApi for API27 theme attribute windowLightNavigationBar at minSdk26 and three WrongConstant assignments to Layout.BREAK_STRATEGY_SIMPLE. Restore the previously CI-passing LineBreaker.BREAK_STRATEGY_SIMPLE compile-time constant (same value, inlined), remove redundant API27 theme attribute because systemUiVisibility=0 already clears light navigation bar appearance; keep minSdk26 and all lint rules. No changes to design, focus/palette, animation or extended test gates. Device QA and signing skipped, new CI required.

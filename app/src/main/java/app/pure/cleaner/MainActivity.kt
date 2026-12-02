@@ -145,7 +145,7 @@ class MainActivity : Activity() {
         text=value; textSize=size.toFloat(); setTextColor(color)
         typeface=if(bold) boldMono() else mono()
         includeFontPadding=false; setLineSpacing(0f,1f)
-        breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE; hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+        breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE; hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
         setTextIsSelectable(false)
     }
     private fun setStatus(value: String) {
@@ -183,7 +183,7 @@ class MainActivity : Activity() {
     private fun actionButton(text:String,primary:Boolean=false,action:(Button)->Unit):Button=Button(this).apply {
         this.text=text; isAllCaps=false; typeface=mono(); textSize=24f
         minHeight=dp(56); minimumHeight=dp(56); minWidth=0; minimumWidth=0
-        includeFontPadding=false; breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE; hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+        includeFontPadding=false; breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE; hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
         setPadding(dp(8),dp(8),dp(8),dp(8)); gravity=Gravity.CENTER
         stateListAnimator=null; backgroundTintList=null; elevation=0f
         defaultFocusHighlightEnabled=false

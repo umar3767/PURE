@@ -151,7 +151,7 @@ internal class PrecisionPage(
 internal class PrecisionNumber(context: Context, private val sizes: IntArray) : TextView(context) {
     private val probe = android.text.TextPaint()
     var maxSp: Int = sizes.first()
-    init { gravity = Gravity.CENTER; includeFontPadding = false; breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE; hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE }
+    init { gravity = Gravity.CENTER; includeFontPadding = false; breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE; hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val available = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
         probe.set(paint)

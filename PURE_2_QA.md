@@ -82,3 +82,9 @@ Baseline source: de9332168fb4dc922f781c74272e8ed7ca8d2a36.
 - Signing uses existing PURE_KEYSTORE_B64/PURE_KEYSTORE_PASSWORD/PURE_CERT_SHA256 only, verifies pinned certificate and alignment after QA. Approved branch can produce signed candidate; missing owner key yields explicitly unsigned artifact, never a final installable release. No secrets added or read. Same-key physical-device upgrade and live motion/IME still unverified. No real deletion test.
 
 - Added baseline native auth/IME and movement/reduced-motion assertions within existing screen test; requires 70 PNGs across seven configurations (63 standard + 7 baseline-only). No credentials or TDLib calls; exact prior 3-test count remains. Motion frame comparison verifies changing/static frames only, not physical FPS. All new checks pending CI. No release acceptance until new results.
+
+
+## Final polish CI 46850232501 (67c89a7)
+- PASS: source guards, compile and test, debug and unsigned release assembly.
+- FAIL: both lint XML reports, 4 errors / 45 warnings each. NewApi: styles.xml:5 API27 attribute with minSdk26. WrongConstant: MainActivity.kt:148,186 and PrecisionPage.kt:154. Actual XML inspected from QA artifact 15589217245.
+- FIX: remove redundant windowLightNavigationBar theme item (existing systemUiVisibility=0 retained); restore exact named compile-time LineBreaker constant that passed CI #30. Same break strategy; no suppressions or API minimum change. All new native assertions and release gates retained. Pending next CI; native checks/signing not reached.
