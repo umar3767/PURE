@@ -86,6 +86,141 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
             }
         }
     }
+    private fun baselinePhone():Boolean =
+        activity.resources.configuration.fontScale <= 1.05f &&
+        activity.window.decorView.width == 393 && activity.window.decorView.height == 873
+
+    private fun shell(command:String):String =
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
+            .bufferedReader().use { it.readText() }
+
+    private fun awaitCondition(description:String, predicate:()->Boolean) {
+        val deadline=android.os.SystemClock.elapsedRealtime()+8000
+        do {
+            var ready=false
+            onUi { ready=predicate() }
+            if(ready) return
+            android.os.SystemClock.sleep(100)
+        } while(android.os.SystemClock.elapsedRealtime()<deadline)
+        fail(description)
+    }
+
+    private fun graphicFrame():Bitmap {
+        lateinit var bitmap:Bitmap
+        onUi {
+            val graph=all(activity.window.decorView).filterIsInstance<app.pure.cleaner.ui.PrecisionView>().single()
+            assertTrue("Graphic has measurable area",graph.width>0 && graph.height>0)
+            bitmap=Bitmap.createBitmap(graph.width,graph.height,Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(android.graphics.Color.BLACK)
+            graph.draw(Canvas(bitmap))
+        }
+        return bitmap
+    }
+
+    // Exercise both actual Canvas renderers with native animator settings in the disposable
+    // emulator. This is not a hardware FPS measurement; it verifies motion/reduced motion.
+    private fun verifyMotion() {
+        val old=shell("settings get global animator_duration_scale").trim()
+        try {
+            shell("settings put global animator_duration_scale 1")
+            awaitCondition("Native animator scale did not enable") { android.animation.ValueAnimator.areAnimatorsEnabled() }
+            for(mode in listOf("HOME","SCAN")) {
+                onUi { if(mode=="HOME") invoke("home",false) else invoke("progress","FULL_SCAN") }
+                instrumentation.waitForIdleSync()
+                val first=graphicFrame()
+                android.os.SystemClock.sleep(350)
+                val second=graphicFrame()
+                val moved=!first.sameAs(second)
+                first.recycle();second.recycle()
+                assertTrue("$mode renderer must change over elapsed time",moved)
+                shell("settings put global animator_duration_scale 0")
+                awaitCondition("Native reduced motion did not take effect") { !android.animation.ValueAnimator.areAnimatorsEnabled() }
+                val stillA=graphicFrame()
+                android.os.SystemClock.sleep(350)
+                val stillB=graphicFrame()
+                val still=stillA.sameAs(stillB)
+                stillA.recycle();stillB.recycle()
+                assertTrue("$mode reduced motion frame must be static",still)
+                if(mode=="HOME") {
+                    shell("settings put global animator_duration_scale 1")
+                    awaitCondition("Native animator scale did not re-enable") { android.animation.ValueAnimator.areAnimatorsEnabled() }
+                }
+            }
+        } finally {
+            if(old=="null" || old.isBlank()) shell("settings delete global animator_duration_scale")
+            else shell("settings put global animator_duration_scale "+old)
+        }
+    }
+
+    private fun verifyAuthStates() {
+        val cases=listOf(
+            Triple("AUTH_PHONE","Номер телефона с кодом страны",android.text.InputType.TYPE_CLASS_PHONE),
+            Triple("AUTH_CODE","Код Telegram",android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD),
+            Triple("AUTH_PASSWORD","Пароль двухэтапной защиты",android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD),
+            Triple("AUTH_EMAIL","Email для авторизации",android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS),
+            Triple("AUTH_EMAIL_CODE","Код из email",android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        )
+        val neverSubmit:(String)->org.drinkless.tdlib.TdApi.Function<*> = { error("Synthetic auth must not call TDLib") }
+        for((name,hint,type) in cases) {
+            onUi { invoke("authForm",hint,type,neverSubmit) }
+            capture(name)
+            onUi {
+                val field=all(activity.window.decorView).filterIsInstance<android.widget.EditText>().single {it.isShown}
+                assertFalse("$name must not persist input",field.isSaveEnabled)
+                assertEquals("$name input class and variation",type and 0xfff,field.inputType and 0xfff)
+                assertEquals("Native autofill disabled",View.IMPORTANT_FOR_AUTOFILL_NO,field.importantForAutofill)
+                val rect=android.graphics.Rect()
+                assertTrue("$name input visible",field.getGlobalVisibleRect(rect))
+                assertEquals("$name field unclipped",field.height,rect.height())
+            }
+        }
+        onUi {
+            invoke("setup")
+            val submit=all(activity.window.decorView).filterIsInstance<Button>().single { it.text.toString()=="Подключить" }
+            submit.performClick()
+            assertTrue(all(activity.window.decorView).filterIsInstance<TextView>().any { it.text.toString()=="Неверный формат." })
+        }
+        capture("AUTH_ERROR")
+    }
+
+    private fun verifyIme() {
+        val old=shell("settings get secure show_ime_with_hard_keyboard").trim()
+        try {
+            shell("settings put secure show_ime_with_hard_keyboard 1")
+            onUi { invoke("setup") }
+            instrumentation.waitForIdleSync()
+            onUi {
+                val field=all(activity.window.decorView).filterIsInstance<android.widget.EditText>().first { it.isShown }
+                field.requestFocus()
+                val manager=activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                manager.showSoftInput(field,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
+            awaitCondition("Real Android IME did not appear") {
+                activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime())==true
+            }
+            instrumentation.waitForIdleSync()
+            capture("AUTH_IME")
+            onUi {
+                val root=activity.window.decorView
+                val inset=root.rootWindowInsets.getInsets(android.view.WindowInsets.Type.ime()).bottom
+                val limit=IntArray(2);root.getLocationOnScreen(limit)
+                val safeBottom=limit[1]+root.height-inset
+                for(v in all(root).filter { it.isShown && (it is Button || it is android.widget.EditText) }) {
+                    val xy=IntArray(2);v.getLocationOnScreen(xy)
+                    assertTrue("IME overlaps an input/action",xy[1]+v.height<=safeBottom+1)
+                }
+                val manager=activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                manager.hideSoftInputFromWindow(root.windowToken,0)
+            }
+            awaitCondition("IME did not dismiss") {
+                activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime())!=true
+            }
+        } finally {
+            if(old=="null" || old.isBlank()) shell("settings delete secure show_ime_with_hard_keyboard")
+            else shell("settings put secure show_ime_with_hard_keyboard "+old)
+        }
+    }
+
     fun testScreensAndRealCyrillicFont() {
         onUi { invoke("setup") }
         capture("AUTH")
@@ -161,6 +296,11 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
             assertFalse("Empty protected queue cannot be deleted",delete.isEnabled)
         }
         capture("RESULT_EMPTY")
+        if(baselinePhone()) {
+            verifyAuthStates()
+            verifyIme()
+            verifyMotion()
+        }
     }
     fun testEncryptedQueueMigrationIsolationAndCorruption() {
         val context=instrumentation.targetContext

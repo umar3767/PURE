@@ -33,7 +33,7 @@ finish() {
     if [[ -n "${width:-}" && -n "${height:-}" && -n "${scale:-}" ]]; then
       partial="app/build/synthetic-screenshots/${width}x${height}-${scale}/failed"
       mkdir -p "$partial"
-      for screen in AUTH HOME HOME_ENABLED SCAN RESULT RESULT_EMPTY CONFIRM DELETE_PROGRESS DELETE_RESULT; do
+      for screen in AUTH HOME HOME_ENABLED SCAN RESULT RESULT_EMPTY CONFIRM DELETE_PROGRESS DELETE_RESULT AUTH_PHONE AUTH_CODE AUTH_PASSWORD AUTH_EMAIL AUTH_EMAIL_CODE AUTH_ERROR AUTH_IME; do
         if timeout 10s adb exec-out run-as app.pure.cleaner cat "files/qa/$screen.png" > "$partial/$screen.png" 2>/dev/null; then
           python3 -c 'import sys; data=open(sys.argv[1],"rb").read(); assert data.startswith(bytes.fromhex("89504e470d0a1a0a")) and data.endswith(bytes.fromhex("0000000049454e44ae426082"))' "$partial/$screen.png" || rm -f "$partial/$screen.png"
         else
@@ -82,10 +82,14 @@ for spec in '320 568 1.0' '360 640 1.0' '393 873 1.0' '430 932 1.0' '393 873 1.3
     echo "::error::Instrumentation reported a failed or incomplete test"
     exit 1
   fi
+  screens=(AUTH HOME HOME_ENABLED SCAN RESULT RESULT_EMPTY CONFIRM DELETE_PROGRESS DELETE_RESULT)
+  if [[ "$width $height $scale" == "393 873 1.0" ]]; then
+    screens+=(AUTH_PHONE AUTH_CODE AUTH_PASSWORD AUTH_EMAIL AUTH_EMAIL_CODE AUTH_ERROR AUTH_IME)
+  fi
   out="app/build/synthetic-screenshots/${width}x${height}-${scale}/qa"
   mkdir -p "$out"
   adb shell run-as app.pure.cleaner ls -l files/qa | tee "$diag/screens-${width}x${height}-${scale}.txt"
-  for screen in AUTH HOME HOME_ENABLED SCAN RESULT RESULT_EMPTY CONFIRM DELETE_PROGRESS DELETE_RESULT; do
+  for screen in "${screens[@]}"; do
     echo "Retrieving $screen"
     adb exec-out run-as app.pure.cleaner cat "files/qa/$screen.png" > "$out/$screen.png"
     python3 -c 'import sys; p=sys.argv[1]; data=open(p,"rb").read(); assert data.startswith(bytes.fromhex("89504e470d0a1a0a")) and data.endswith(bytes.fromhex("0000000049454e44ae426082")), f"Invalid PNG: {p} ({len(data)} bytes)"' "$out/$screen.png"

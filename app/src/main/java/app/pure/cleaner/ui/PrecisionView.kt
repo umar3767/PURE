@@ -23,6 +23,7 @@ class PrecisionView(context: Context, private val paths: Boolean = false) : View
     private val cosY = DoubleArray(241)
     private val born = SystemClock.uptimeMillis()
     private var running = true
+    private var lastPhase = 0.0
     private var shown = false
     private val frame = Runnable { if (running && shown && isAttachedToWindow) invalidate() }
 
@@ -57,7 +58,12 @@ class PrecisionView(context: Context, private val paths: Boolean = false) : View
         if (width <= 0 || height <= 0) return
         val animate = running && ValueAnimator.areAnimatorsEnabled()
         val period = if (paths) 7200.0 else 9000.0
-        val phase = if (animate) ((SystemClock.uptimeMillis() - born) % period.toLong()) / period else 0.0
+        val phase = when {
+            !ValueAnimator.areAnimatorsEnabled() -> 0.0
+            animate -> ((SystemClock.uptimeMillis() - born) % period.toLong()) / period
+            else -> lastPhase
+        }
+        lastPhase = phase
         val t = phase * 2 * PI
         val diameter = if (paths) min(184 * density, min(width * .56f, (height - 8 * density).coerceAtLeast(0f)))
             else min(184 * density, min(width * .49f, (height - 4 * density).coerceAtLeast(0f)))
