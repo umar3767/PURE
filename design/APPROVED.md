@@ -10,3 +10,5 @@ Owner approved on 2026-12-02 and separately authorized Android implementation. T
 - RESULT/DELETE_RESULT center primary metric, labelled rows and status, bottom actions; no independent cleanup section. Preserve partial/stop/error, uncertainty and existing disabled rules.
 - Explicit deletion confirmation uses the protected snapshot, real count, for everyone, irreversible, filter can be wrong; white Cancel and outline Delete. No automatic consent. Keep FLAG_SECURE, Telegram API, queue, storage, identity, signing, and existing test gates.
 - Implementation branch design/precision-paths. Native build, extreme adaptive states and visual acceptance are still pending; no APK release authorized as ready until actual QA.
+
+2026-12-04 functional correction supersedes only the disabled-Quick UI rule: both HOME controls enabled after verified state loading; Quick offers a compact explicit FULL recovery/start dialog if no checkpoint. Actual QUICK still requires successful FULL. No changes to layout tokens or deletion safety.

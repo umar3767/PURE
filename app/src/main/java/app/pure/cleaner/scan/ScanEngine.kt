@@ -15,7 +15,15 @@ data class Counts(val chats: Int = 0, val visited: Long = 0, val checked: Long =
     val matched: Long = 0, val deleted: Long = 0, val wouldDelete: Long = 0, val skipped: Long = 0, val errors: Int = 0)
 data class Checkpoint(val time: Long, val chats: Set<Long>)
 data class Pending(val mode: ScanMode, val started: Long, val finishedChats: Set<Long>, val counts: Counts)
-data class Saved(val success: Checkpoint? = null, val pending: Pending? = null)
+data class Saved(val success: Checkpoint? = null, val pending: Pending? = null) {
+    fun quickEntry(): QuickEntry = when {
+        success != null -> QuickEntry.QUICK
+        pending?.mode == ScanMode.FULL -> QuickEntry.RECOVER_FULL
+        else -> QuickEntry.FIRST_FULL
+    }
+}
+/** Entry routing is not a success watermark. FULL_REQUIRED remains enforced in the engine. */
+enum class QuickEntry { QUICK, RECOVER_FULL, FIRST_FULL }
 data class ScanResult(val outcome: Outcome, val counts: Counts, val code: String? = null)
 data class ScanEvent(val operation: String, val counts: Counts, val title: String? = null, val code: String? = null)
 class ScanFailure(val code: String): RuntimeException(code)

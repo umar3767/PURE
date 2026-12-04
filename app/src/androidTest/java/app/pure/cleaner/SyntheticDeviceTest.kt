@@ -244,6 +244,23 @@ class SyntheticDeviceTest : ActivityInstrumentationTestCase2<MainActivity>(MainA
         }
         capture("HOME_ENABLED")
         onUi {
+            // Actual UI routing with synthetic saved state, no gateway/real scan.
+            val controls=all(activity.window.decorView).filterIsInstance<Button>()
+            val full=controls[0];val quick=controls[1]
+            val pending=Pending(ScanMode.FULL,1000,setOf(1L),Counts())
+            for((saved,title) in listOf(Saved() to "Нужна полная проверка",
+                    Saved(pending=pending) to "Завершить полную?")) {
+                invoke("bindHomeActions",saved,full,quick)
+                assertTrue("Quick entry must be clickable after state load",quick.isEnabled)
+                quick.performClick()
+                val f=MainActivity::class.java.getDeclaredField("confirmation").apply {isAccessible=true}
+                val d=f.get(activity) as android.app.Dialog
+                assertTrue(all(d.window!!.decorView).filterIsInstance<TextView>().any {it.text.toString()==title})
+                all(d.window!!.decorView).filterIsInstance<Button>().single {it.text.toString()=="Отмена"}.performClick()
+            }
+            invoke("bindHomeActions",Saved(Checkpoint(1000,setOf(1L))),full,quick)
+            assertTrue(quick.isEnabled)
+            assertEquals("Быстрая проверка",quick.contentDescription.toString())
             invoke("progress","FULL_SCAN")
             val metrics=all(activity.window.decorView).filterIsInstance<TextView>().filter {it.javaClass.simpleName=="PrecisionNumber"}
             assertEquals(2,metrics.size)

@@ -264,4 +264,37 @@ class ScanEngineTest {
         assertEquals(listOf(1L to 11L),f.checked)
         assertEquals(1000L,s.load(1,Action.PREVIEW).success!!.time)
     }
+
+    @Test fun quickEntryDoesNotInventFullSuccess() {
+        assertEquals(QuickEntry.FIRST_FULL,Saved().quickEntry())
+        val pending=Pending(ScanMode.FULL,1000,setOf(1L),Counts())
+        assertEquals(QuickEntry.RECOVER_FULL,Saved(pending=pending).quickEntry())
+        assertEquals(QuickEntry.FIRST_FULL,Saved(pending=pending.copy(mode=ScanMode.QUICK)).quickEntry())
+        assertEquals(QuickEntry.QUICK,Saved(Checkpoint(900,setOf(1L)),pending).quickEntry())
+    }
+    @Test fun firstPartialFullCanRecoverWithoutDiscardingKnownChatsOrSkippingUnknownHistory() {
+        val f=Fake().apply {
+            seed()
+            list=list+ChatRef(3,"later",ChatKind.PRIVATE)
+            data[3]=mutableListOf(ScanMessage(1,100,0,"bad"))
+            inaccessible=setOf(3L)
+        }
+        val s=Memory()
+        val partial=engine(f,s).run(ScanMode.FULL,Action.PREVIEW,false,StopToken())
+        assertEquals(Outcome.FAILED,partial.outcome)
+        assertEquals(QuickEntry.RECOVER_FULL,s.load(1,Action.PREVIEW).quickEntry())
+        assertNull(s.load(1,Action.PREVIEW).success)
+        assertEquals(setOf(1L),s.load(1,Action.PREVIEW).pending!!.finishedChats)
+        assertEquals("FULL_REQUIRED",engine(f,s).run(ScanMode.QUICK,Action.PREVIEW,false,StopToken()).code)
+        f.inaccessible=emptySet()
+        f.now=2000
+        f.data[1]!!.add(ScanMessage(10,1100,0,"bad"))
+        f.checked.clear()
+        val recovered=engine(f,s).run(ScanMode.FULL,Action.PREVIEW,true,StopToken())
+        assertEquals(Outcome.DONE,recovered.outcome)
+        assertEquals(setOf(1L to 10L,3L to 1L),f.checked.toSet())
+        assertEquals(QuickEntry.QUICK,s.load(1,Action.PREVIEW).quickEntry())
+        assertEquals(1000L,s.load(1,Action.PREVIEW).success!!.time)
+        assertNull(s.load(1,Action.PREVIEW).pending)
+    }
 }

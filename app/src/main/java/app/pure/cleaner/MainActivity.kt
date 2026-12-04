@@ -339,25 +339,47 @@ class MainActivity : Activity() {
             if(token!=generation) return@homeState
             if(info==null) {
                 status.visibility=View.VISIBLE; status.text="[ ERROR ] STORE_OR_SESSION"
-                full.isEnabled=true;full.setOnClickListener {home()};return@homeState
+                // Neither control can start a scan without a verified account/store.
+                // Both can request a fresh state load instead of becoming dead ends.
+                for(control in listOf(full,quick)) {
+                    control.isEnabled=true
+                    control.contentDescription="Повторить загрузку состояния"
+                    control.setOnClickListener {home(false)}
+                }
+                return@homeState
             }
             if(restore && (info.consent.candidates.isNotEmpty() || info.preview.pending!=null || info.uncertain>0)) {
                 scanResult(if(info.preview.pending!=null) ScanResult(Outcome.STOPPED,info.preview.pending.counts) else info.result ?: ScanResult(Outcome.STOPPED,Counts()),info)
                 return@homeState
             }
-            full.isEnabled=true;quick.isEnabled=info.preview.success!=null
-            if (!quick.isEnabled) {
-                // Explain this only while the first full pass is incomplete.
-                setStatus("Сначала заверши полную проверку.")
-                quick.contentDescription="Быстрая проверка недоступна до успешной полной проверки."
+            bindHomeActions(info.preview,full,quick)
+        }
+    }
+    // The button is an entry point; the actual QUICK engine still requires a
+    // completed FULL for the current account. Recovery never forges a checkpoint.
+    private fun bindHomeActions(saved:Saved,full:Button,quick:Button) {
+        full.isEnabled=true;quick.isEnabled=true
+        fun launch(mode:ScanMode) {
+            if(saved.pending?.mode==mode) {
+                showDialog("Продолжить проверку?","Есть незавершённая проверка.","Продолжить",{preview(mode,true)},"Начать заново",{preview(mode,false)})
+            } else preview(mode,false)
+        }
+        full.setOnClickListener {launch(ScanMode.FULL)}
+        quick.contentDescription=when(saved.quickEntry()) {
+            QuickEntry.RECOVER_FULL -> "Быстрая проверка. Продолжить незавершённую полную."
+            QuickEntry.FIRST_FULL -> "Быстрая проверка. Требуется первая полная."
+            else -> "Быстрая проверка"
+        }
+        quick.setOnClickListener {
+            when(saved.quickEntry()) {
+                QuickEntry.RECOVER_FULL -> showDialog("Завершить полную?",
+                    "Часть чатов ещё не проверена. Продолжим без сброса.",
+                    "Продолжить",{preview(ScanMode.FULL,true)})
+                QuickEntry.FIRST_FULL -> showDialog("Нужна полная проверка",
+                    "Первый полный проход нужен для быстрого режима.",
+                    "Начать",{preview(ScanMode.FULL,false)})
+                QuickEntry.QUICK -> launch(ScanMode.QUICK)
             }
-            fun launch(mode:ScanMode) {
-                if(info.preview.pending?.mode==mode) {
-                    showDialog("Продолжить проверку?","Есть незавершённая проверка.","Продолжить",{preview(mode,true)},"Начать заново",{preview(mode,false)})
-                } else preview(mode,false)
-            }
-            full.setOnClickListener {launch(ScanMode.FULL)}
-            quick.setOnClickListener {launch(ScanMode.QUICK)}
         }
     }
     private fun showDialog(title:String,message:String,positive:String,yes:()->Unit,negative:String="Отмена",no:()->Unit={}) {
