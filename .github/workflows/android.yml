@@ -86,7 +86,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: PURE-2.0.0-qa
+          name: PURE-2.0.1-qa
           path: |
             app/build/reports/lint-results-debug.*
             app/build/reports/lint-results-release.*
@@ -104,62 +104,78 @@ jobs:
           python3 scripts/check-elf.py app/build/outputs/apk/release/app-release-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: PURE-2.0.0-debug-TEST-ONLY-NOT-AN-UPDATE
+          name: PURE-2.0.1-debug-TEST-ONLY
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-      - name: Sign release with owner key
-        # The approved design branch may create a signed candidate only after every existing QA gate.
-        # The pinned owner certificate is still mandatory; never substitute a debug or new key.
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/design/precision-paths'
-        id: signing
-        env:
-          PURE_KEYSTORE_B64: ${{ secrets.PURE_KEYSTORE_B64 }}
-          PURE_KEYSTORE_PASSWORD: ${{ secrets.PURE_KEYSTORE_PASSWORD }}
-          PURE_CERT_SHA256: ${{ vars.PURE_CERT_SHA256 }}
+      - name: Verify independent APK identity
         run: |
           set -euo pipefail
-          if [[ -z "$PURE_KEYSTORE_B64" && -z "$PURE_KEYSTORE_PASSWORD" && -z "$PURE_CERT_SHA256" ]]; then
-            echo "::notice::Owner signing not configured; release APK cannot be safely signed."
-            echo "### In-place update blocked: original signing key is missing. Debug APK is test-only; do not uninstall the existing app." >> "$GITHUB_STEP_SUMMARY"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release-unsigned.apk | grep -F "package: name='app.pure.cleaner.next' versionCode='14' versionName='2.0.1'"
+      - name: Sign independent release with persistent owner key
+        id: signing
+        env:
+          PURE_NEXT_SIGNING: ${{ secrets.PURE_NEXT_SIGNING }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$PURE_NEXT_SIGNING" ]]; then
+            echo "::notice::Persistent signing secret not configured; no installable release published."
+            echo "### PURE 2.0.1 signing blocked: create repository secret PURE_NEXT_SIGNING once. Keep old PURE installed." >> "$GITHUB_STEP_SUMMARY"
             echo "signed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          test -n "$PURE_KEYSTORE_B64" && test -n "$PURE_KEYSTORE_PASSWORD" && test -n "$PURE_CERT_SHA256"
           umask 077
-          ks="$(mktemp)"
-          trap 'rm -f "$ks"' EXIT
-          printf '%s' "$PURE_KEYSTORE_B64" | base64 -d > "$ks"
+          signing_dir="$(mktemp -d)"
+          trap 'rm -rf "$signing_dir"' EXIT
+          python3 - "$signing_dir" <<'PY'
+          import os, json, base64, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          try:
+              data = json.loads(os.environ["PURE_NEXT_SIGNING"])
+              assert data["format"] == "PURE_NEXT_RSA_V1"
+              for name, field in (("key.der", "key"), ("cert.der", "cert")):
+                  (root / name).write_bytes(base64.b64decode(data[field], validate=True))
+          except Exception:
+              sys.exit("Invalid signing secret format; use the local PURE signing setup page.")
+          PY
+          openssl x509 -inform DER -in "$signing_dir/cert.der" -out "$signing_dir/cert.pem"
           mkdir -p signed
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$signer" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias pure --ks-pass env:PURE_KEYSTORE_PASSWORD --key-pass env:PURE_KEYSTORE_PASSWORD --out signed/PURE-2.0.0.apk app/build/outputs/apk/release/app-release-unsigned.apk
-          "$signer" verify --verbose --print-certs signed/PURE-2.0.0.apk > signed/certificate.txt
+          "$signer" sign --key "$signing_dir/key.der" --cert "$signing_dir/cert.pem" --out signed/PURE-2.0.1.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$signer" verify --verbose --print-certs signed/PURE-2.0.1.apk > signed/certificate.txt
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' signed/certificate.txt | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-          expected="$(printf '%s' "$PURE_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-          test "$actual" = "$expected"
-          # Existing installations must not be offered an incompatible update.
-          # Public certificate fingerprint of the previous APK delivered to the owner.
-          # Only revise this baseline after explicit migration acceptance.
-          baseline="$(tr -d '[:space:]:' < design/UPDATE_BASELINE.sha256 | tr '[:upper:]' '[:lower:]')"
-          if [[ ! "$baseline" =~ ^[0-9a-f]{64}$ || "$actual" != "$baseline" ]]; then
-            echo "::error::Signing certificate does not match the previously delivered APK. Do not uninstall or publish as an in-place update."
+          [[ "$actual" =~ ^[0-9a-f]{64}$ ]]
+          baseline="$(tr -d '[:space:]:' < design/NEXT_UPDATE_BASELINE.sha256 | tr '[:upper:]' '[:lower:]')"
+          if [[ "$baseline" == "uninitialized" ]]; then
+            echo "first=true" >> "$GITHUB_OUTPUT"
+            echo "### First installation candidate. Pin its public certificate before distribution." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$actual" != "$baseline" ]]; then
+            echo "::error::Signing certificate changed. Refusing incompatible update."
             exit 1
+          else
+            echo "first=false" >> "$GITHUB_OUTPUT"
           fi
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 signed/PURE-2.0.0.apk
-          (cd signed && sha256sum PURE-2.0.0.apk > SHA256SUMS)
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 signed/PURE-2.0.1.apk
+          (cd signed && sha256sum PURE-2.0.1.apk > SHA256SUMS)
           echo "signed=true" >> "$GITHUB_OUTPUT"
-          echo "### Signed update candidate: original certificate, APK signature and native alignment verified. Physical-device upgrade acceptance remains separate." >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload unsigned release for owner-side signing if no key is configured
+      - name: Upload unsigned release if key is absent
         if: steps.signing.outputs.signed == 'false'
         uses: actions/upload-artifact@v4
         with:
-          name: PURE-2.0.0-release-UNSIGNED
+          name: PURE-2.0.1-release-UNSIGNED
           path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
-      - name: Publish stable signed candidate
-        if: steps.signing.outputs.signed == 'true'
+      - name: Upload first signed candidate for certificate pinning
+        if: steps.signing.outputs.signed == 'true' && steps.signing.outputs.first == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: PURE-2.0.0-signed
+          name: PURE-2.0.1-FIRST-INSTALL-CANDIDATE
+          path: signed/
+          if-no-files-found: error
+      - name: Publish certificate-pinned release
+        if: steps.signing.outputs.signed == 'true' && steps.signing.outputs.first == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PURE-2.0.1-signed
           path: signed/
           if-no-files-found: error

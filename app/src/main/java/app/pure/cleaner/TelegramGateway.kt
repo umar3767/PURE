@@ -59,7 +59,7 @@ class TelegramGateway(
                     systemLanguageCode = "ru"
                     deviceModel = Build.MODEL
                     systemVersion = Build.VERSION.RELEASE
-                    applicationVersion = "2.0.0"
+                    applicationVersion = "2.0.1"
                 }
                 send(p) { if (it is TdApi.Error) onError("Параметры TDLib: код ${it.code}") }
             } catch (_: Exception) { onError("Ошибка локального хранилища") }
