@@ -104,7 +104,7 @@ jobs:
           python3 scripts/check-elf.py app/build/outputs/apk/release/app-release-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: PURE-2.0.0-debug
+          name: PURE-2.0.0-debug-TEST-ONLY-NOT-AN-UPDATE
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -121,7 +121,7 @@ jobs:
           set -euo pipefail
           if [[ -z "$PURE_KEYSTORE_B64" && -z "$PURE_KEYSTORE_PASSWORD" && -z "$PURE_CERT_SHA256" ]]; then
             echo "::notice::Owner signing not configured; release APK cannot be safely signed."
-            echo "### Release signing blocked: configure the existing owner certificate and keystore." >> "$GITHUB_STEP_SUMMARY"
+            echo "### In-place update blocked: original signing key is missing. Debug APK is test-only; do not uninstall the existing app." >> "$GITHUB_STEP_SUMMARY"
             echo "signed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -137,10 +137,18 @@ jobs:
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' signed/certificate.txt | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           expected="$(printf '%s' "$PURE_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           test "$actual" = "$expected"
+          # Existing installations must not be offered an incompatible update.
+          # Public certificate fingerprint of the previous APK delivered to the owner.
+          # Only revise this baseline after explicit migration acceptance.
+          baseline="$(tr -d '[:space:]:' < design/UPDATE_BASELINE.sha256 | tr '[:upper:]' '[:lower:]')"
+          if [[ ! "$baseline" =~ ^[0-9a-f]{64}$ || "$actual" != "$baseline" ]]; then
+            echo "::error::Signing certificate does not match the previously delivered APK. Do not uninstall or publish as an in-place update."
+            exit 1
+          fi
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 signed/PURE-2.0.0.apk
           (cd signed && sha256sum PURE-2.0.0.apk > SHA256SUMS)
           echo "signed=true" >> "$GITHUB_OUTPUT"
-          echo "### Signed release candidate: certificate, APK signature and native alignment verified. Physical-device upgrade acceptance remains separate." >> "$GITHUB_STEP_SUMMARY"
+          echo "### Signed update candidate: original certificate, APK signature and native alignment verified. Physical-device upgrade acceptance remains separate." >> "$GITHUB_STEP_SUMMARY"
       - name: Upload unsigned release for owner-side signing if no key is configured
         if: steps.signing.outputs.signed == 'false'
         uses: actions/upload-artifact@v4
