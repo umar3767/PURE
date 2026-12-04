@@ -146,7 +146,8 @@ class TdScanPort(private val request: (TdApi.Function<*>, Boolean) -> TdApi.Obje
         // A mutation is never retried after a timeout or uncertain response.
         beforeSend()
         val result = request(TdApi.DeleteMessages(chat.id,longArrayOf(message.id),true),true)
-        if (result is TdApi.Error && result.code in 400..499) return Removal.FORBIDDEN
+        if (result is TdApi.Error && result.code == 429) throw DeleteRateLimited()
+        if (result is TdApi.Error && result.code in listOf(400,403,404)) return Removal.FORBIDDEN
         if (result !is TdApi.Ok) throw ScanFailure("DELETE_UNCONFIRMED")
         return Removal.DELETED
     }

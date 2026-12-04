@@ -237,4 +237,23 @@ class TdScanPortTest {
         }
     }
 
+
+    @Test fun explicit429IsNotPermissionSkipAndNeverRetried() {
+        val stop=StopToken();var mutations=0
+        val port=TdScanPort({q,m ->
+            when(q) {
+                is TdApi.GetChat -> chat()
+                is TdApi.GetMessage -> message()
+                is TdApi.GetMessageProperties -> props(true)
+                is TdApi.DeleteMessages -> { assertTrue(m);mutations++;TdApi.Error(429,"synthetic rate limit") }
+                else -> error("Unexpected request")
+            }
+        },stop)
+        port.authorizeCleanup(setOf(ChatKind.PRIVATE))
+        try {
+            port.remove(privateChat,candidate(),Action.CLEAN_ALL,stop)
+            fail("Rate limit must stop the operation")
+        } catch(_:DeleteRateLimited) {}
+        assertEquals(1,mutations)
+    }
 }

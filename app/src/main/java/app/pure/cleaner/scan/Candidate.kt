@@ -16,7 +16,11 @@ interface CandidatePort {
     fun delete(candidate: Candidate, beforeSend: () -> Unit): Removal
 }
 data class DeleteResult(val outcome: Outcome, val deleted: Long = 0, val skipped: Long = 0,
-    val errors: Int = 0, val unconfirmed: Long = 0, val code: String? = null)
+    val errors: Int = 0, val unconfirmed: Long = 0, val code: String? = null,
+    val forbidden: Long = 0, val changed: Long = 0)
+
+/** Explicit server rejection, not a timeout: retain candidate for fresh manual consent. */
+class DeleteRateLimited : RuntimeException("DELETE_RATE_LIMIT")
 
 /** No history interface and no retry of a mutation or uncertain intent. */
 class CandidateDeletion(private val port: CandidatePort, private val store: CandidateStore) {
@@ -47,10 +51,18 @@ class CandidateDeletion(private val port: CandidatePort, private val store: Cand
                         }
                         Removal.CHANGED, Removal.FORBIDDEN -> {
                             store.update(candidate.copy(status = "SKIPPED", code = removal.name))
-                            result = result.copy(skipped = result.skipped + 1)
+                            result = result.copy(skipped = result.skipped + 1,
+                                forbidden = result.forbidden + if(removal == Removal.FORBIDDEN) 1 else 0,
+                                changed = result.changed + if(removal == Removal.CHANGED) 1 else 0)
                         }
                         else -> throw ScanFailure("DELETE_PROTOCOL")
                     }
+                } catch (e: DeleteRateLimited) {
+                    if (!sent) throw ScanFailure("DELETE_PROTOCOL")
+                    // TDLib explicitly rejected the request with 429. Do not retry automatically
+                    // or count this as a permission skip. Require new consent on another run.
+                    store.update(candidate.copy(status = "PENDING"))
+                    return result.copy(outcome = Outcome.FAILED, errors = result.errors + 1, code = "DELETE_RATE_LIMIT")
                 } catch (e: Exception) {
                     if (sent) {
                         // A crash or a failed acknowledgement is never an automatic retry.

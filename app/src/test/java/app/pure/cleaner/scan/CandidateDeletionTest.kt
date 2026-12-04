@@ -87,4 +87,39 @@ class CandidateDeletionTest {
             assertEquals(1L,r.skipped);assertEquals(0L,r.deleted)
         }
     }
+
+    @Test fun skipReasonsAreExactAndSeparateFromAcknowledgedDeletes() {
+        val rows=(1L..20L).map { candidate.copy(message=it) }
+        val store=Store(rows.toMutableList())
+        val port=object:CandidatePort {
+            override fun account()=1L
+            override fun delete(candidate:Candidate,beforeSend:()->Unit):Removal =
+                when {
+                    candidate.message<=5 -> {beforeSend();Removal.DELETED}
+                    candidate.message<=17 -> Removal.FORBIDDEN
+                    else -> Removal.CHANGED
+                }
+        }
+        val r=CandidateDeletion(port,store).run(DeleteConsent(1,rows),StopToken())
+        assertEquals(Outcome.DONE,r.outcome)
+        assertEquals(5L,r.deleted);assertEquals(15L,r.skipped)
+        assertEquals(12L,r.forbidden);assertEquals(3L,r.changed)
+        assertEquals(0L,r.unconfirmed)
+    }
+    @Test fun explicitRateLimitStopsAndKeepsPendingForNewConsent() {
+        val rows=listOf(candidate,candidate.copy(message=4))
+        val store=Store(rows.toMutableList());var calls=0
+        val port=object:CandidatePort {
+            override fun account()=1L
+            override fun delete(candidate:Candidate,beforeSend:()->Unit):Removal {
+                beforeSend();calls++;throw DeleteRateLimited()
+            }
+        }
+        val r=CandidateDeletion(port,store).run(DeleteConsent(1,rows),StopToken())
+        assertEquals("DELETE_RATE_LIMIT",r.code)
+        assertEquals(Outcome.FAILED,r.outcome)
+        assertEquals(0L,r.skipped);assertEquals(0L,r.deleted);assertEquals(0L,r.unconfirmed)
+        assertEquals(1,calls)
+        assertEquals(rows.toSet(),store.candidates(1).toSet())
+    }
 }

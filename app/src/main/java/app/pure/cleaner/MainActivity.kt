@@ -346,6 +346,11 @@ class MainActivity : Activity() {
                 return@homeState
             }
             full.isEnabled=true;quick.isEnabled=info.preview.success!=null
+            if (!quick.isEnabled) {
+                // Explain this only while the first full pass is incomplete.
+                setStatus("Сначала заверши полную проверку.")
+                quick.contentDescription="Быстрая проверка недоступна до успешной полной проверки."
+            }
             fun launch(mode:ScanMode) {
                 if(info.preview.pending?.mode==mode) {
                     showDialog("Продолжить проверку?","Есть незавершённая проверка.","Продолжить",{preview(mode,true)},"Начать заново",{preview(mode,false)})
@@ -409,7 +414,7 @@ class MainActivity : Activity() {
             second=deleteValues.first()
         } else {
             val found=number("0")
-            val left=metric("Проверено",first); val right=metric("Найдено",found)
+            val left=metric(if(title=="QUICK_SCAN") "Просмотрено" else "Проверено",first); val right=metric("Кандидаты",found)
             root.addView(PrecisionMetrics(this,left,right,first,found),params(bottom=8))
             second=found
         }
@@ -448,12 +453,13 @@ class MainActivity : Activity() {
         var previousMatches:Long?=null
         scanStop=gateway?.startScan(mode,resume,{ e ->
             if(token!=generation) return@startScan
-            number.text=e.counts.checked.toString()
+            number.text=(if(mode==ScanMode.QUICK) e.counts.visited else e.counts.checked).toString()
             details.text=e.counts.matched.toString()
             val line=when(e.operation) {
                 "LIST" -> "0x01 SESSION_OK"
                 "CHAT" -> "0x02 CHAT_OPEN"
-                "PAGE" -> "0x03 READ "+e.counts.checked
+                "DISCOVERY" -> "LIST "+(e.code ?: "")
+                "PAGE" -> if(mode==ScanMode.QUICK) "NEW/EDIT "+e.counts.checked else "0x03 READ "+e.counts.checked
                 "CHAT_DONE" -> "0x04 CHAT_DONE"
                 "CHAT_ERROR","HISTORY_RETRY" -> "WARN "+(e.code ?: "READ_ERROR")
                 else -> null
@@ -480,7 +486,7 @@ class MainActivity : Activity() {
         val code=when {info==null -> "ERROR";result.outcome==Outcome.STOPPED -> "STOP";partial && info?.consent?.candidates?.isNotEmpty()==true -> "PARTIAL";partial -> "ERROR";else -> "DONE"}
         page("[ $code ]","RESULT")
         consent=info?.consent
-        resultHero("Найдено",(info?.consent?.candidates?.size ?: 0).toString())
+        resultHero("Кандидаты",(info?.consent?.candidates?.size ?: 0).toString())
         val rowSize=if(resources.configuration.fontScale>=1.8f || resources.configuration.screenHeightDp<600) 20 else 24
         statLine("Проверено",result.counts.checked.toString(),rowSize)
         statLine("Чатов",result.counts.chats.toString(),rowSize)
@@ -516,7 +522,8 @@ class MainActivity : Activity() {
                 deleteValues[1].text=r.errors.toString()
                 deleteValues[2].text=r.unconfirmed.toString()
                 if(r.deleted>previous.deleted) lines.addLast("DELETE +"+(r.deleted-previous.deleted))
-                if(r.skipped>previous.skipped) lines.addLast("SKIP +"+(r.skipped-previous.skipped))
+                if(r.forbidden>previous.forbidden) lines.addLast("DENIED +"+(r.forbidden-previous.forbidden))
+                if(r.changed>previous.changed) lines.addLast("CHANGED/MISSING +"+(r.changed-previous.changed))
                 if(r.errors>previous.errors) lines.addLast("ERROR "+(r.code ?: "DELETE"))
                 if(r.unconfirmed>previous.unconfirmed) lines.addLast("UNCONFIRMED +"+(r.unconfirmed-previous.unconfirmed))
                 previous=r
@@ -535,7 +542,19 @@ class MainActivity : Activity() {
         page("[ "+when(r.outcome){Outcome.DONE->"DONE";Outcome.STOPPED->"STOP";Outcome.FAILED->"ERROR"}+" ]","DELETE_RESULT")
         resultHero("Удалено",r.deleted.toString())
         val rowSize=if(resources.configuration.fontScale>=1.8f || resources.configuration.screenHeightDp<600) 20 else 24
-        statLine("Пропущено",r.skipped.toString(),rowSize)
+        val skipped=statLine("Пропущено",r.skipped.toString(),rowSize)
+        if(r.skipped>0 && r.forbidden+r.changed==r.skipped) {
+            // Keep the existing row geometry; tap it for the exact breakdown.
+            val row=skipped.parent as View
+            row.isClickable=true;row.isFocusable=true
+            row.contentDescription="Пропущено ${r.skipped}. Показать причины."
+            skipped.text=r.skipped.toString()+"  >"
+            row.setOnClickListener {
+                showDialog("Причины пропусков",
+                    "Отказ Telegram: ${r.forbidden}\nИзменены или отсутствуют: ${r.changed}\nУдаление для всех разрешает Telegram.",
+                    "Закрыть",{},"Назад",{})
+            }
+        }
         statLine("Ошибки",r.errors.toString(),rowSize)
         statLine("Не подтверждено",r.unconfirmed.toString(),20)
         when(r.outcome) {
@@ -543,7 +562,7 @@ class MainActivity : Activity() {
             Outcome.FAILED -> label("Не удалось завершить операцию.",20)
             else -> Unit
         }
-        r.code?.let {label(it,20)}
+        r.code?.let {label(if(it=="DELETE_RATE_LIMIT") "Лимит Telegram. Повтори позже." else it,20)}
         button("На главный экран",primary=true,fixed=true){home(false)}
     }
     @Suppress("DEPRECATION")
